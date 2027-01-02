@@ -1,0 +1,7 @@
+{
+  // On its own, like that of the accuracy checks, whose way to a result of the
+  // app is imported here. It brings parts of the app, which need the types of Vite.
+  "extends": "../../tsconfig.json",
+  "include": [".", "../../../apps/openfea-web/src/occt-import-js.d.ts"],
+  "files": ["../../../apps/openfea-web/node_modules/vite/client.d.ts"]
+}

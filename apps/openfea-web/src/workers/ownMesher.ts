@@ -45,7 +45,7 @@ export function meshWithOwnMesher(intake: Intake, reader: CadReader, payload: Pa
   return {
     artifact,
     mesh,
-    attribution: attributionOf(artifact, part),
+    attribution: attributionOf(intake, artifact, part),
     ...(payload.localSizing?.length ? { localSizing: localSizingOf(intake, mesh, payload.localSizing, ownMesher.sizeMm) } : {}),
     ...(multiBodyFusion ? { multiBodyFusion } : {}),
     ...bodies
@@ -150,32 +150,23 @@ function intakeOf(intake: Intake, mesh: SolidMesh, { elementOrder, part }: { ele
   const isLinear = elementOrder === 1;
   const nodeTags = isLinear ? cornersOf(mesh) : Uint32Array.from({ length: mesh.coordinates.length / 3 }, (_, node) => node);
   const bodies = bodyBlocksOf(mesh, part);
-  const artifact = intake.parseGmshMeshToCoreVolumeMesh({
+  const artifact = intake.intakeOwnMesh({
     nodeTags,
     coordinates: isLinear ? Float64Array.from({ length: 3 * nodeTags.length }, (_, at) => mesh.coordinates[3 * nodeTags[Math.floor(at / 3)]! + at % 3]!) : mesh.coordinates,
-    physicalNames: [
-      ...bodies.flatMap(({ name }, body) => name ? [{ dimension: 3 as const, tag: body + 1, name }] : []),
-      ...numbers.map((face) => ({ dimension: 2 as const, tag: face + 1, name: surfaceSetOf(face) }))
-    ],
-    blocks: [
-      ...bodies.map(({ name, tets }, body) => ({ typeCode: isLinear ? 4 : 11, ...(name ? { physicalTag: body + 1 } : {}), nodes: isLinear ? firstOfEach(tets, 10, 4) : inGmshOrder(tets) })),
-      ...numbers.map((face) => ({
-        typeCode: isLinear ? 2 : 9,
-        physicalTag: face + 1,
-        nodes: trianglesByFace.get(face)!.flatMap((triangle) => Array.from(mesh.triangles.subarray(6 * triangle, 6 * triangle + (isLinear ? 3 : 6))))
-      }))
-    ]
-  }, {
-    units: "mm",
-    source: "openfea",
-    diagnostics: [`openfea mesher meshStepFile (faces by ${part.by})`],
-    sourceSelectionRefs: Object.fromEntries(numbers.map((face) => [surfaceSetOf(face), { sourceFaceId: part.faceIds[face]! }]))
+    nodesPerElement: isLinear ? 4 : 10,
+    bodies: bodies.map(({ name, tets }) => ({ ...(name ? { name } : {}), elements: isLinear ? firstOfEach(tets, 10, 4) : tets })),
+    faces: numbers.map((face) => ({
+      number: face,
+      id: part.faceIds[face]!,
+      triangles: trianglesByFace.get(face)!.flatMap((triangle) => Array.from(mesh.triangles.subarray(6 * triangle, 6 * triangle + (isLinear ? 3 : 6))))
+    })),
+    diagnostics: [`openfea mesher meshStepFile (faces by ${part.by})`]
   });
   // The intake passes over a triangle that is not the outside of an element.
   if (artifact.surfaceFacets.length !== mesh.faces.length - onWalls) throw new CadRefusal("unmeshed", "some triangles of the surface belong to no element");
   if (!joined) return artifact;
   // A triangle carries the name of one face. The others it is on have it in a set of their own name, where loads and supports look too.
-  const named = numbers.map((face) => ({ faceId: part.faceIds[face]!, facets: artifact.surfaceSets.find(({ name }) => name === surfaceSetOf(face))!.facets }))
+  const named = numbers.map((face) => ({ faceId: part.faceIds[face]!, facets: artifact.surfaceSets.find(({ name }) => name === intake.surfaceSetOf(face))!.facets }))
     .filter(({ faceId, facets }) => facets.some((facet) => artifact.surfaceFacets[facet]!.sourceFaceId !== faceId));
   return { ...artifact, surfaceSets: [...artifact.surfaceSets, ...named.map(({ faceId, facets }) => ({ name: faceId, facets: [...facets] }))] };
 }
@@ -193,8 +184,6 @@ function bodyBlocksOf({ tets, tetBodies, bodies }: SolidMesh, { elementNames }: 
   });
 }
 
-const surfaceSetOf = (face: number) => `surface_${face + 1}`;
-
 /** The nodes that linear elements keep. The intake counts what it gets, and stops at 500,000. */
 function cornersOf({ coordinates, tets }: SolidMesh): Uint32Array {
   const isCorner = new Uint8Array(coordinates.length / 3);
@@ -206,16 +195,6 @@ function firstOfEach(values: Uint32Array, stride: number, kept: number): Uint32A
   const out = new Uint32Array(values.length / stride * kept);
   for (let from = 0, to = 0; from < values.length; from += stride, to += kept) out.set(values.subarray(from, from + kept), to);
   return out;
-}
-
-/** The intake reads the node order of Gmsh, where the last two middle nodes are the other way round. */
-function inGmshOrder(tets: Uint32Array): Uint32Array {
-  const turned = tets.slice();
-  for (let start = 0; start < tets.length; start += 10) {
-    turned[start + 8] = tets[start + 9]!;
-    turned[start + 9] = tets[start + 8]!;
-  }
-  return turned;
 }
 
 /** The bodies that the project counts, in the form the comparison of the STEP readers takes. */
@@ -320,8 +299,8 @@ function lowestSicnOfCorners({ coordinates, tets }: SolidMesh): number {
   return lowest;
 }
 
-function attributionOf({ surfaceFacets, surfaceSets }: CoreVolumeMeshArtifact, { faceIds }: Part): FacetAttributionReport {
-  const sets = faceIds.flatMap((faceId, face) => surfaceSets.filter(({ name }) => name === surfaceSetOf(face)).map(({ name, facets }) => (
+function attributionOf(intake: Intake, { surfaceFacets, surfaceSets }: CoreVolumeMeshArtifact, { faceIds }: Part): FacetAttributionReport {
+  const sets = faceIds.flatMap((faceId, face) => surfaceSets.filter(({ name }) => name === intake.surfaceSetOf(face)).map(({ name, facets }) => (
     { surfaceSet: name, facetCount: facets.length, sampleCount: 0, faceId, agreement: 1, votes: [] }
   )));
   return {

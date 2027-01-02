@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { assembleNodalLoadVectorWithDiagnostics, integrateFacet, type OpenFEAModelJson, type SolverSurfaceMesh, type SurfaceFacetJson } from "@openfea/core";
 import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
-import { enforceWasmMeshQualityGate, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
+import { enforceWasmMeshQualityGate, intakeOwnMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
 import { isStructuralResultSummary, StudySchema, type DisplayModel, type ResultField, type StructuralResultSummary, type Study } from "@openfea/schema";
 import { studyWithWasmMeshSummary } from "../../../apps/openfea-web/src/workers/stepProofScenario";
 import { repositoryFile, type BodyMesh } from "./mesher";
@@ -51,34 +51,19 @@ const bodyId = (number: number) => `step-object-${number + 1}`;
 export function intake(mesh: BodyMesh, unitInMm: number, byBody = false): CoreVolumeMeshArtifact {
   const bodies = byBody ? mesh.bodies!.map(({ bodies: [first] }) => first!) : [];
   const faceNumbers = [...new Set(mesh.faces)].sort((left, right) => left - right);
-  const artifact = parseGmshMeshToCoreVolumeMesh({
+  const artifact = intakeOwnMesh({
     nodeTags: Uint32Array.from({ length: mesh.coordinates.length / 3 }, (_value, node) => node),
     coordinates: mesh.coordinates.map((value) => value * unitInMm),
-    physicalNames: [
-      ...faceNumbers.map((face) => ({ dimension: 2 as const, tag: face, name: faceId(face) })),
-      ...bodies.map((body) => ({ dimension: 3 as const, tag: body, name: `body:${bodyId(body)}` }))
-    ],
-    blocks: [
-      ...(byBody
-        ? bodies.map((body) => ({ typeCode: 11, physicalTag: body, nodes: inGmshOrder(mesh.tets.filter((_node, at) => mesh.tetBodies![Math.floor(at / 10)] === body)) }))
-        : [{ typeCode: 11, nodes: inGmshOrder(mesh.tets) }]),
-      ...faceNumbers.map((face) => ({ typeCode: 9, physicalTag: face, nodes: trianglesOf(mesh, face) }))
-    ]
-  }, { units: "mm", sourceSelectionRefs: Object.fromEntries(faceNumbers.map((face) => [faceId(face), { sourceFaceId: faceId(face) }])) });
+    nodesPerElement: 10,
+    bodies: byBody
+      ? bodies.map((body) => ({ name: `body:${bodyId(body)}`, elements: mesh.tets.filter((_node, at) => mesh.tetBodies![Math.floor(at / 10)] === body) }))
+      : [{ elements: mesh.tets }],
+    faces: faceNumbers.map((face) => ({ number: face, id: faceId(face), triangles: trianglesOf(mesh, face) }))
+  });
   // The intake passes over a triangle that is not the outside of an element.
   if (artifact.surfaceFacets.length !== mesh.faces.length) throw new Error("Some boundary triangles belong to no element.");
   enforceWasmMeshQualityGate(artifact, mesh.minSicn);
   return artifact;
-}
-
-/** The intake reads the node order of Gmsh, where the last two middle nodes are the other way round. */
-function inGmshOrder(tets: Uint32Array): Uint32Array {
-  const turned = tets.slice();
-  for (let start = 0; start < tets.length; start += 10) {
-    turned[start + 8] = tets[start + 9]!;
-    turned[start + 9] = tets[start + 8]!;
-  }
-  return turned;
 }
 
 function trianglesOf(mesh: BodyMesh, face: number): Uint32Array {

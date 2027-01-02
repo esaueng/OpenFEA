@@ -1,16 +1,18 @@
+import { deviceMemoryBytes } from "#device";
+
+export { deviceMemoryBytes };
+
 /** What a 32-bit WebAssembly memory can address. */
 const ADDRESSABLE_BYTES = 4 * 2 ** 30;
 
-/**
- * Memory of this device. Only Chromium-based browsers tell, rounded to a power
- * of two and with an upper limit, so a high value means "at least".
- */
-export function deviceMemoryBytes(): number | undefined {
-  const { navigator } = globalThis as { navigator?: { deviceMemory?: number } };
-  return navigator?.deviceMemory ? navigator.deviceMemory * 2 ** 30 : undefined;
+let allowedBytes = Infinity;
+
+/** Lowers what a kernel may use, from the next one on, for a program that knows it better than the device tells. */
+export function setKernelMemoryBudget(bytes: number): void {
+  allowedBytes = bytes;
 }
 
 /** The most a kernel should use here. On a small device the page, the mesh and the results need the other half. */
 export function kernelMemoryBudget(): number {
-  return Math.min(ADDRESSABLE_BYTES, (deviceMemoryBytes() ?? Infinity) / 2);
+  return Math.min(ADDRESSABLE_BYTES, allowedBytes, (deviceMemoryBytes() ?? Infinity) / 2);
 }

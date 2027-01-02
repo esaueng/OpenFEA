@@ -2,3 +2,6 @@
 packages/kernel/src/generated/*.ts linguist-generated=true -diff
 # STEP reader, compiled from Rust.
 libs/openfea-cad/src/generated/cad.wasm binary linguist-generated=true
+# The package for other apps, built by libs/openfea-engine/scripts/build.mjs.
+packages/engine/lib/* linguist-generated=true
+packages/engine/lib/*.wasm binary linguist-generated=true

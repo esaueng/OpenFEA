@@ -102,7 +102,7 @@ pub extern "C" fn cad_alloc(length: usize) -> *mut u8 {
 ///
 /// # Safety
 /// `input` must come from `cad_alloc(length)` and hold `length` bytes.
-#[no_mangle]
+#[cfg_attr(feature = "step", no_mangle)]
 pub unsafe extern "C" fn cad_read_step(
     input: *mut u8,
     length: usize,

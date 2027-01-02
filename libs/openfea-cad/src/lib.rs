@@ -6,7 +6,7 @@
 //! part that lost a body or a face on the way in.
 
 mod contents;
-mod ffi;
+pub mod ffi;
 
 use contents::Contents;
 use remus_io::limits::ImportLimits;

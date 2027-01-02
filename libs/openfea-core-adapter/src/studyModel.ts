@@ -18,18 +18,18 @@ import {
   materialAssignmentForBody,
   resolveMaterial
 } from "@openfea/materials";
-import {
-  MAX_MODE_COUNT,
-  type CustomMaterial,
-  type Diagnostic,
-  type DisplayModel,
-  type DynamicSolverSettings,
-  type ModalSolverSettings,
-  type ResultProvenance,
-  type LoadCase,
-  type LoadCombination,
-  type Study
+import type {
+  CustomMaterial,
+  Diagnostic,
+  DisplayModel,
+  DynamicSolverSettings,
+  ModalSolverSettings,
+  ResultProvenance,
+  LoadCase,
+  LoadCombination,
+  Study
 } from "@openfea/schema";
+import { MAX_MODE_COUNT } from "@openfea/schema/limits";
 import { LARGEST_MODEL_DOFS, structuralDofBudget } from "@openfea/solve-pipeline/limits";
 import { STUDY_TYPES, drivenByImposedMotion, inferGlobalCriticalPrintAxis, loadColumns, outputIntervalFor, reversedOneWayLoads, studySolver } from "@openfea/study-core";
 import type { SelectionMappingDiagnostic } from "./faceMapping";

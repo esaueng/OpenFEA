@@ -14,7 +14,7 @@ import { boundedLocalInput, firstIssueOnly, safeParseLocalPayload } from "./loca
 export { safeParseLocalPayload } from "./localPayloadValidation";
 
 import { MAX_LOAD_STEPS, MAX_MODE_COUNT, MAX_PROJECT_NAME_LENGTH, MAX_SWEEP_FREQUENCIES, MAX_LOAD_CASES, MAX_LOAD_COMBINATIONS, MAX_LOAD_COMBINATION_FACTORS, MAX_DISPLAY_MODEL_FACES, MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, MAX_RESULT_FIELD_VALUES, MAX_RESULT_FIELD_SAMPLES, MAX_RESULT_FIELDS, MAX_RESULT_UNIT_LENGTH } from "./limits";
-export { MAX_LOAD_STEPS, MAX_MODE_COUNT, MAX_PROJECT_NAME_LENGTH, MAX_SWEEP_FREQUENCIES, MAX_LOAD_CASES, MAX_LOAD_COMBINATIONS, MAX_LOAD_COMBINATION_FACTORS, MAX_DISPLAY_MODEL_FACES, MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, MAX_RESULT_FIELD_VALUES, MAX_RESULT_FIELD_SAMPLES, MAX_RESULT_FIELDS, MAX_RESULT_VARIANTS, MAX_RESULT_UNIT_LENGTH } from "./limits";
+export { MAX_LOAD_STEPS, MAX_MODE_COUNT, MAX_PROJECT_NAME_LENGTH, MAX_SWEEP_FREQUENCIES, MAX_LOAD_CASES, MAX_LOAD_COMBINATIONS, MAX_LOAD_COMBINATION_FACTORS, MAX_DISPLAY_MODEL_FACES, MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, MAX_RESULT_FIELD_VALUES, MAX_RESULT_FIELD_SAMPLES, MAX_RESULT_FIELDS, MAX_RESULT_VARIANTS, MAX_RESULT_UNIT_LENGTH, SIGNIFICANT_RELATIVE_RESIDUAL } from "./limits";
 
 const MAX_EMBEDDED_MODEL_BASE64_LENGTH = Math.ceil(MAX_EMBEDDED_MODEL_BYTES / 3) * 4;
 const MAX_VISUAL_MESH_BASE64_LENGTH = Math.ceil(MAX_VISUAL_MESH_BYTES / 3) * 4;
@@ -1184,15 +1184,6 @@ export const MeshSummarySchema = z.object({
   solverCoordinateSpace: z.string().optional(),
   resultSampleCoordinateSpace: z.string().optional()
 });
-
-/**
- * Relative residual above which a linear solve is worth a warning. On the
- * cantilever and beam samples a residual of 1e-6 moves the displacements by
- * about 1e-10 of their maximum. A part a thousand times worse conditioned would
- * still be far inside its own mesh error at this level, which is also where
- * commercial iterative solvers stop by default.
- */
-export const SIGNIFICANT_RELATIVE_RESIDUAL = 1e-6;
 
 const PlasticStrainPeakSchema = z.object({
   strain: finiteNumber.nonnegative(),

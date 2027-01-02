@@ -10,23 +10,23 @@ import {
   solveThermalModelWithCorePipeline,
   type SolverHooks
 } from "@openfea/solve-pipeline";
-import {
-  SIGNIFICANT_RELATIVE_RESIDUAL,
-  type CustomMaterial,
-  type Diagnostic,
-  type DisplayModel,
-  type DynamicSolverSettings,
-  type ResultField,
-  type ResultSummary,
-  type ResultVolumeMesh,
-  type ResultVolumeState,
-  type LoadCase,
-  type NonlinearSummary,
-  type RunVariantResult,
-  type RunVariantRef,
-  type Study,
-  type SupportedStudyType
+import type {
+  CustomMaterial,
+  Diagnostic,
+  DisplayModel,
+  DynamicSolverSettings,
+  ResultField,
+  ResultSummary,
+  ResultVolumeMesh,
+  ResultVolumeState,
+  LoadCase,
+  NonlinearSummary,
+  RunVariantResult,
+  RunVariantRef,
+  Study,
+  SupportedStudyType
 } from "@openfea/schema";
+import { SIGNIFICANT_RELATIVE_RESIDUAL } from "@openfea/schema/limits";
 import { STUDY_TYPES } from "@openfea/study-core";
 import { loadLabel } from "./entryLabels";
 import { LOAD_DIAGNOSTIC_IDS, thermalSourceOf } from "./studyConditions";

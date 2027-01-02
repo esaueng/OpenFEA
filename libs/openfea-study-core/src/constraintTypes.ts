@@ -1,4 +1,5 @@
-import { CONSTRAINT_PARAMETER_SCHEMAS, ELASTIC_SUPPORT_STIFFNESS_UNITS, SUPPORT_COMPONENTS, fixedSupportComponents, type Constraint, type ConstraintType } from "@openfea/schema";
+import type { Constraint, ConstraintType } from "@openfea/schema";
+import { ELASTIC_SUPPORT_STIFFNESS_UNITS, SUPPORT_COMPONENTS, fixedSupportComponents } from "@openfea/schema/supports";
 import { defaultQuantities, describeQuantity, type BoundaryDefinition, type QuantityInput } from "./boundaryDefinition";
 
 /** A stiff rubber pad or firm soil. */
@@ -30,7 +31,6 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
     quantities: [],
     controls: ["held_components"],
     multiFace: "each",
-    parameters: CONSTRAINT_PARAMETER_SCHEMAS.fixed,
     problems: { components: { id: "components", message: (name) => `Support ${name} must hold at least one of x, y and z.` } },
     defaultParameters: () => ({}),
     describe: (entry) => {
@@ -51,7 +51,6 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
     quantities: displacement,
     controls: ["displacement_component"],
     multiFace: "each",
-    parameters: CONSTRAINT_PARAMETER_SCHEMAS.prescribed_displacement,
     problems: {
       value: { id: "value", message: (name) => `Support ${name} needs a distance.` },
       component: { id: "component", message: (name) => `Support ${name} needs an axis: x, y or z.` }
@@ -69,7 +68,6 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
     quantities: [],
     controls: [],
     multiFace: "each",
-    parameters: CONSTRAINT_PARAMETER_SCHEMAS.symmetry,
     problems: {},
     defaultParameters: () => ({}),
     describe: (_entry, context) => context.heldAxis
@@ -88,7 +86,6 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
     quantities: foundation,
     controls: [],
     multiFace: "each",
-    parameters: CONSTRAINT_PARAMETER_SCHEMAS.elastic_support,
     problems: { normalStiffness: stiffnessProblem, tangentialStiffness: stiffnessProblem },
     defaultParameters: () => defaultQuantities(foundation, ELASTIC_SUPPORT_STIFFNESS_UNITS),
     describe: (entry, context) =>
@@ -105,7 +102,6 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
     quantities: temperature,
     controls: [],
     multiFace: "each",
-    parameters: CONSTRAINT_PARAMETER_SCHEMAS.prescribed_temperature,
     problems: { value: { id: "value", message: (name) => `Fixed temperature ${name} needs a value above absolute zero.` } },
     defaultParameters: () => defaultQuantities(temperature, "°C"),
     describe: (entry, context) => `Fixed temperature (${describeQuantity(entry.parameters.value, "temperature", context)})`
@@ -122,7 +118,6 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
     quantities: convection,
     controls: [],
     multiFace: "each",
-    parameters: CONSTRAINT_PARAMETER_SCHEMAS.convection,
     problems: {
       coefficient: { id: "coefficient", message: (name) => `Convection ${name} needs a positive heat transfer coefficient.` },
       ambientTemperature: { id: "ambient-temperature", message: (name) => `Convection ${name} needs a fluid temperature above absolute zero.` }

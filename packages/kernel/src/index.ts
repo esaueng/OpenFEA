@@ -1,5 +1,5 @@
 import type { KernelHelperStart } from "./helper";
-import * as singleThreadedCode from "./generated/single";
+import * as singleThreadedCode from "#code";
 import { kernelMemoryBudget } from "./memory";
 
 export type { KernelHelperStart } from "./helper";
@@ -929,6 +929,15 @@ function denseBlocks(blockOf: Int32Array | Uint32Array | undefined, unknowns: nu
 let singleThreadedModule: WebAssembly.Module | undefined;
 
 /**
+ * Takes the compiled single-threaded code from the program, which has it as a
+ * file of its own. With the import condition `openfea-host` the package holds
+ * no code, and nothing works before this.
+ */
+export function setKernelModule(module: WebAssembly.Module): void {
+  singleThreadedModule = module;
+}
+
+/**
  * Makes `createKernelSync`, and with it every solver, usable where the
  * compiled code ships as a file: a web build. Elsewhere it does nothing.
  */
@@ -938,7 +947,7 @@ export async function loadKernel(): Promise<void> {
 
 /** Compiles and starts a single-threaded kernel without yielding. */
 export function createKernelSync(): Kernel {
-  if (!singleThreadedModule && singleThreadedCode.url) throw new Error("The numerical kernel is not loaded. Await loadKernel() first.");
+  if (!singleThreadedModule && !singleThreadedCode.base64) throw new Error("The numerical kernel is not loaded. Await loadKernel() or call setKernelModule() first.");
   singleThreadedModule ??= new WebAssembly.Module(decodeBase64(singleThreadedCode.base64));
   const host: KernelHost = {};
   return new Kernel(new WebAssembly.Instance(singleThreadedModule, { env: hostImports(host) }), host);

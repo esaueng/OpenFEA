@@ -10,9 +10,13 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# The committed cad.wasm has all of these. They are off by default, so that work
-# on the reader alone does not compile the mesher.
-#
+# The committed cad.wasm has all of these. The ones for the mesher are off by
+# default, so that work on the reader alone does not compile it.
+default = ["step"]
+# The calls that take STEP files, and those that mesh several bodies at once.
+# Without it the file only meshes single bodies of Remus and is a quarter of the
+# size: the mesher.wasm of packages/engine.
+step = []
 # The calls that mesh a part for the analysis.
 mesher = ["dep:openfea-mesher"]
 # They can join bodies before that, with the boolean operations of the kernel.

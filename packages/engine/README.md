@@ -5,15 +5,13 @@ parts as bodies of [Remus](https://github.com/esaueng/remus). A body goes in, a
 mesh of ten-node tetrahedra comes out, and with supports and loads on its faces
 the stresses and displacements.
 
-> **Status:** this is the contract. The files in `lib` are not built yet, so the
-> package can not be installed yet.
-
 - No dependencies. ES modules, type declarations and two WebAssembly files.
 - One thread, no shared memory. The page needs `'wasm-unsafe-eval'` in its
   Content-Security-Policy and nothing else.
 - It loads nothing by itself: no `fetch`, no workers, no DOM. The app loads the
   two files and passes them in.
-- The same numbers as the OpenFEA app, because it is built from the same code.
+- The same numbers as the OpenFEA app for the same mesh and the same study,
+  because it is built from the same code. The app may choose another mesh.
 
 ## Install
 
@@ -99,6 +97,20 @@ Names of fields with a unit end in it, such as `sizeMm`. The body is never
 scaled. It is meshed in its own unit, and only the nodes of the finished mesh
 are converted. Axes are those of the body.
 
+No number in a mesh or a result is ever NaN or infinite. So none is lost in JSON,
+if you write the typed arrays as lists. `solve` takes a mesh with typed arrays
+only.
+
+`safetyFactor` is the yield strength by the von Mises stress, kept between 0.01
+and 10,000. Where there is no stress it is 10,000, which means "no stress worth a
+number". The same holds for `summary.minSafetyFactor`.
+
+## The body
+
+One closed solid. Cavities that are closed off inside it are fine: their walls
+are faces like all others and can carry a pressure. Several solids in one
+document are refused.
+
 ## The mesh
 
 The mesh says how good it is, and an app should show that with the result:
@@ -131,14 +143,20 @@ what would fit: `maxNodes`, which as an option of the mesh makes it fit, and
 | `maxMemoryBytes` | 2 GiB | Compared with the estimate |
 
 The package does not ask the browser how much memory there is. On a phone or
-tablet pass lower limits. Solves of compact parts, in one thread on a desktop
-computer, in Node:
+tablet pass lower limits. If the browser gives less than was asked for, the error
+is `not-enough-memory`, or a slower method is used and a warning says so.
 
-| Unknowns | Time | Memory of the process |
-| --- | --- | --- |
-| 110,385 | 3 s | 0.7 GB |
-| 236,859 | 7 s | 1.3 GB |
-| 480,369 | 15 s | 2.5 GB |
+Solves of a compact part in seconds, in one thread of a desktop computer. The
+browsers ran it in a worker of a page with the rules above, without cross-origin
+isolation:
+
+| Unknowns | Node 22 | Chromium 156 | Firefox 162 | WebKit 27 | Memory of Node |
+| --- | --- | --- | --- | --- | --- |
+| 110,694 | 3.1 | 2.5 | 2.3 | 2.1 | 0.7 GB |
+| 243,603 | 6.7 | 5.2 | 4.9 | 4.2 | 1.3 GB |
+| 480,369 | 15 | | | | 2.5 GB |
+
+The last one is above the default limits.
 
 ## Progress and stopping
 
@@ -161,8 +179,8 @@ error that is posted from a worker loses its class, so post these three fields.
 
 | Code | When | `details` |
 | --- | --- | --- |
-| `wrong-wasm` | The file is not the one of this version | |
-| `invalid-mesh-options` | A size or limit makes no sense | `path` |
+| `wrong-wasm` | The file is not the one of this version, or the page does not allow WebAssembly | `cause` |
+| `invalid-mesh-options` | The unit, a size or a limit makes no sense | `path`, such as `faceSizes[0].sizeMm` |
 | `unreadable-body` | The arena document can not be read | `cause` |
 | `unsupported-body` | Not one closed solid, or a shape the mesher does not take | `cause` |
 | `mesh-failed` | No usable mesh at this size | `cause` |
@@ -170,20 +188,22 @@ error that is posted from a worker loses its class, so post these three fields.
 | `mesh-quality` | The worst element is below 0.05 | `minSicn`, `leastSicn` |
 | `face-not-meshed` | A face has no triangle | `faces` |
 | `mesher-fault` | The mesher broke down. The next call starts afresh | `cause` |
-| `wrong-mesh` | Not a mesh of this version | |
+| `wrong-mesh` | Not a mesh of this version, or a damaged one | `cause` |
 | `invalid-study` | A value makes no sense, such as a symmetry on a face that is not flat | `path`, `faces` |
 | `missing-material-value` | A value of the material is needed and not there | `path`, `property` |
 | `unknown-face` | The body has no face with this number | `path`, `faces` |
-| `no-support`, `no-load` | There is none, or none that does anything | |
+| `no-support`, `no-load` | There is none, or none that does anything. A support that moves the body by a distance counts as a load | |
 | `unheld` | The loads push the body in a direction in which nothing holds it | |
-| `too-many-unknowns` | More than `maxUnknowns` | `unknowns`, `limit` |
-| `not-enough-memory` | More than `maxMemoryBytes`, or than the browser gave | `memoryBytes`, `limit` |
+| `invalid-solve-options` | A limit makes no sense | `path` |
+| `too-many-unknowns` | More than `maxUnknowns` | `unknowns`, `memoryBytes`, `limit` |
+| `not-enough-memory` | More than `maxMemoryBytes`, or than the browser gave | `unknowns`, `memoryBytes`, `limit`, `cause` |
 | `stopped` | `shouldStop` returned true | |
 | `not-converged` | The solver did not reach its accuracy | `cause` |
 | `solver-fault` | The solver broke down, or its result did not pass its checks | `cause` |
 
 What does not stop the work is in `warnings` of the mesh and the result, with a
-code and a sentence each.
+code and a sentence each. What `onProgress` or `shouldStop` throws ends the solve
+and comes back as it is.
 
 ## What it does not do
 
@@ -200,10 +220,19 @@ code and a sentence each.
 
 ## Versions
 
-`engineInfo` has the version, the commit of Remus and an `id`, which is the
-SHA-256 of the three files that compute. Every mesh and result carries that id.
-The same id, body and settings give the same bytes. Store the id with a result
-to see later that it is out of date.
+`engineInfo` has the version, the commit of Remus and an `id`. Every mesh and
+result carries that id. Store it with a result to see later that it is out of
+date. The id is the SHA-256 of `index.js` and the two WebAssembly files, one
+after the other, with the word `@id@` where the id stands in `index.js`.
+
+For the same id, body and settings:
+
+- the **mesh** has the same bytes everywhere, because WebAssembly computes it;
+- the **result** has the same bytes in the same version of the same browser.
+  Elsewhere the numbers can differ by rounding, because JavaScript leaves the
+  last digit of functions such as `Math.hypot` to the browser. The difference is
+  below a millionth of the largest value. In the browsers of the table above
+  there was none at all.
 
 The package is pinned by commit, and nothing is published to a registry. Its
 version follows semantic versioning. While it is below 1.0, a break raises the
@@ -224,7 +253,8 @@ No break, so an app has to expect it:
   errors and warnings. Treat a code that you do not know by its `message`;
 - other numbers within the accuracy of the method, other node numbers and other
   meshes. They come with a new `id`, and the changes are described;
-- other sizes of the files.
+- other sizes of the files. The build fails above these, in kB and compressed:
+  `index.js` 220, `mesher.wasm` 1,130, `solver.wasm` 125.
 
 ## License
 

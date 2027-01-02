@@ -16,6 +16,7 @@ mod several;
 
 use crate::contents::Contents;
 use crate::{decode, is_whole_ball, refusal, shells_of, Refusal};
+use openfea_mesher::part::Part;
 use openfea_mesher::remus::RemusSolid;
 use openfea_mesher::{
     mesh_quadratic_with, FaceSize, MeshError, MeshOptions, Outcome, QuadraticMesh, SizedFace,
@@ -41,6 +42,8 @@ pub use several::{
 pub struct BodyMesh {
     /// Boundary triangles have the face numbers of the call as tags.
     pub mesh: QuadraticMesh,
+    /// How many faces the body has, with a triangle or without. Only known of a body that was meshed on its own.
+    pub face_count: Option<usize>,
     pub coarsening: Option<Coarsening>,
     pub stretching: Option<Stretching>,
     /// What became of each size asked for on a face, in the same order.
@@ -126,6 +129,7 @@ pub fn mesh_step_with(
     let every: Vec<FaceSize> = own.concat();
     let mut made = mesh_body(&topology, solid, options, &every)?;
     made.face_sizes = in_numbers(sizes, &own, &made.face_sizes, &made.mesh);
+    made.face_count = numbers.last().map(|&last| last as usize + 1);
     renumber(&mut made.mesh, &numbers);
     Ok(made)
 }
@@ -232,7 +236,10 @@ fn mesh_body(
 ) -> Result<BodyMesh, Refusal> {
     let part = RemusSolid::new(topology, solid).map_err(|error| refusal("unreadable", error))?;
     let (solid_mesh, mesh) = mesh_quadratic_with(&part, options, sizes).map_err(refused)?;
-    Ok(finished(solid_mesh, mesh))
+    Ok(BodyMesh {
+        face_count: Some(part.face_count()),
+        ..finished(solid_mesh, mesh)
+    })
 }
 
 impl From<openfea_mesher::Coarsening> for Coarsening {
@@ -262,6 +269,7 @@ fn refused(error: MeshError) -> Refusal {
 fn finished(solid_mesh: SolidMesh<'_>, mesh: QuadraticMesh) -> BodyMesh {
     BodyMesh {
         mesh,
+        face_count: None,
         coarsening: solid_mesh.coarsened.map(Coarsening::from),
         stretching: solid_mesh.stretched.map(|made| Stretching {
             factor: made.factor,
@@ -477,6 +485,9 @@ struct Header<'a> {
     nodes: usize,
     tets: usize,
     triangles: usize,
+    /// How many faces the body has. Each should have a triangle.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    face_count: Option<usize>,
     /// The worst shape of an element with its curved edges (`curved_sicn`).
     min_sicn: f64,
     coarsening: Option<Coarsening>,
@@ -532,6 +543,7 @@ fn encode(answer: &Result<BodyMesh, Refusal>) -> Vec<u8> {
         Err(refusal) => Header::refused(refusal),
         Ok(BodyMesh {
             mesh,
+            face_count,
             coarsening,
             stretching,
             face_sizes,
@@ -546,6 +558,7 @@ fn encode(answer: &Result<BodyMesh, Refusal>) -> Vec<u8> {
                 nodes: mesh.positions.len(),
                 tets: mesh.tets.len(),
                 triangles: mesh.triangles.len(),
+                face_count: *face_count,
                 min_sicn: mesh.report.min_sicn,
                 coarsening: *coarsening,
                 stretching: stretching.clone(),
@@ -656,7 +669,7 @@ unsafe fn take(input: *mut u8, length: usize) -> Vec<u8> {
 ///
 /// # Safety
 /// `input` must come from `cad_alloc(length)` and hold `length` bytes.
-#[no_mangle]
+#[cfg_attr(feature = "step", no_mangle)]
 pub unsafe extern "C" fn cad_mesh_step(
     input: *mut u8,
     length: usize,
@@ -725,7 +738,7 @@ pub unsafe extern "C" fn cad_mesh_arena(
 /// # Safety
 /// `input` must come from `cad_alloc(length)` and hold `length` bytes, and
 /// `options` from `cad_alloc(options_length)` and hold as many.
-#[no_mangle]
+#[cfg_attr(feature = "step", no_mangle)]
 pub unsafe extern "C" fn cad_mesh_step_with(
     input: *mut u8,
     length: usize,
@@ -758,6 +771,11 @@ pub unsafe extern "C" fn cad_mesh_arena_with(
     answer(input, length, |bytes| match options {
         Err(refusal) => encode(&Err(refusal)),
         Ok((options, sizes, None)) => encode(&mesh_arena_with(bytes, &options, &sizes)),
+        // Left out of the file that only meshes single bodies.
+        Ok((_, _, Some(_))) if !cfg!(feature = "step") => encode(&Err(refusal(
+            "unsupported",
+            "this build meshes one body at a time",
+        ))),
         Ok((options, sizes, Some(selection))) => {
             several::encode(&mesh_arena_bodies(bytes, &options, &sizes, &selection))
         }
@@ -1194,6 +1212,7 @@ END-ISO"
         assert!(header.get("refusal").is_none());
         assert_eq!(header["body"], 0);
         assert_eq!(header["minSicn"], mesh.report.min_sicn);
+        assert_eq!(header["faceCount"], 7);
         assert_eq!(header["coarsening"]["maxNodes"], 2_000);
         assert!(header["stretching"].is_null());
         let corners = start + 24 * nodes;
@@ -1226,6 +1245,7 @@ END-ISO"
         let first = mesh.positions[0].0;
         let answer = encode(&Ok(BodyMesh {
             mesh,
+            face_count: None,
             coarsening: None,
             stretching: Some(Stretching {
                 factor: 2.5,
@@ -1265,11 +1285,21 @@ END-ISO"
         );
 
         assert!(header.get("faceSizes").is_none());
+        assert!(header.get("faceCount").is_none());
 
         let answer = encode(&Err(refusal("unmeshed", "why")));
         let header: serde_json::Value = serde_json::from_slice(&answer[4..]).unwrap();
         assert_eq!(header["refusal"]["code"], "unmeshed");
         assert_eq!(header["nodes"], 0);
+    }
+
+    /// The engine package reads the number of the face in these words.
+    #[test]
+    fn a_face_without_triangles_is_named() {
+        let defect = openfea_mesher::SurfaceDefect::EmptyFace { face: 3 };
+        let refusal = refused(MeshError::BadSurface(defect));
+        assert_eq!(refusal.code, "unmeshed");
+        assert!(refusal.message.ends_with("face 3 has no triangles"));
     }
 
     /// The faces of the mesh are the faces of the view under the same numbers.

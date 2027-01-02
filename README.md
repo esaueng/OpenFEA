@@ -108,6 +108,7 @@ Cloudflare Access, WAF, and bot checks run before the Worker. The production Bro
 | --- | --- |
 | `apps/openfea-web` | Production React/Vite workspace and Cloudflare Worker. |
 | `packages/*` | OpenFEA Core model, examples, CPU solver, and numerical kernel. |
+| [`packages/engine`](packages/engine) | The mesher and the solver as one package for other apps, built from `libs/openfea-engine`. |
 | `libs/*` | Schema, units, materials, samples, CAD/STEP and mesh intake, study validation, solve pipeline, and Core adapter. |
 | `examples/*`, `docs/*` | Sample fixtures, user documentation, architecture, and validation evidence. |
 

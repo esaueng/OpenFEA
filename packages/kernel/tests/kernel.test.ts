@@ -1,4 +1,5 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { base64 } from "../src/generated/single";
 import { createKernel, createKernelSync, InvalidElementError, KernelMemoryError, KernelStoppedError, KernelTrapError, type Kernel } from "../src/index";
 import { laplacian, multiply, spawnHelper } from "./support";
 
@@ -187,6 +188,37 @@ describe("solid operators", () => {
     const outside = connectivity.slice();
     outside[5] = 8;
     expect(() => kernel.createSolid({ ...mesh, blocks: [{ ...mesh.blocks[0], connectivity: outside }] })).toThrow(/missing node/);
+  });
+});
+
+describe("a program that holds the compiled code itself", () => {
+  afterEach(() => {
+    vi.doUnmock("#code");
+    vi.resetModules();
+  });
+
+  /** The package as it is with the import condition `openfea-host`. */
+  async function hosted() {
+    vi.resetModules();
+    vi.doMock("#code", () => import("../src/host/code"));
+    return import("../src/index");
+  }
+
+  it("has to hand it over first", async () => {
+    const { createKernelSync, setKernelModule } = await hosted();
+    expect(() => createKernelSync()).toThrow("call setKernelModule() first");
+    setKernelModule(new WebAssembly.Module(Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0))));
+    createKernelSync().dispose();
+  });
+
+  it("can lower the memory of a kernel, but not raise it", async () => {
+    vi.resetModules();
+    const { kernelMemoryBudget, setKernelMemoryBudget } = await import("../src/memory");
+    const before = kernelMemoryBudget();
+    setKernelMemoryBudget(1e9);
+    expect(kernelMemoryBudget()).toBe(Math.min(1e9, before));
+    setKernelMemoryBudget(1e12);
+    expect(kernelMemoryBudget()).toBe(before);
   });
 });
 

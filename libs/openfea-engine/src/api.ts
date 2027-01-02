@@ -14,7 +14,10 @@ export type LengthUnit = "mm" | "cm" | "m" | "inch";
 export type EngineInfo = {
   /** Version of the package. */
   version: string;
-  /** SHA-256 of the three files that compute, in hex. The same id gives the same bytes for the same input. */
+  /**
+   * SHA-256 of the three files that compute, in hex. For the same id and input a
+   * mesh has the same bytes everywhere, and a result the same numbers up to rounding.
+   */
   id: string;
   /** Commit of Remus whose reader of arena documents is in `mesher.wasm`. */
   remusCommit: string;
@@ -53,6 +56,7 @@ export type EngineErrorCode =
   /** The supports leave the body free to move, and the loads push it that way. */
   | "unheld"
   // The solve
+  | "invalid-solve-options"
   /** More unknowns than allowed. `details.limit` says what would fit. */
   | "too-many-unknowns"
   /** More memory than allowed, or than the browser gave. */
@@ -89,6 +93,8 @@ export declare class EngineError extends Error {
   readonly name: "EngineError";
   readonly code: EngineErrorCode;
   readonly details: EngineErrorDetails;
+  /** For an app that makes the error again from what a worker posted. */
+  constructor(code: EngineErrorCode, message: string, details?: EngineErrorDetails);
 }
 
 /** Something the user should know about a mesh or a result that is usable. */
@@ -126,7 +132,7 @@ export type MeshOptions = {
   sizeMm: number;
   /** Least length around small radii and in thin walls. Default: a fifth of `sizeMm`. */
   minSizeMm?: number;
-  /** Elements around a full circle. Default 12. */
+  /** Elements around a full circle, at least 3. Default 12. */
   elementsPerCircle?: number;
   /** Smaller sizes on single faces. The mesh says what became of each. */
   faceSizes?: readonly { face: FaceNumber; sizeMm: number }[];
@@ -203,7 +209,7 @@ export type StaticStudy = {
   material: Material;
   /** At least one. */
   supports: readonly Support[];
-  /** At least one. They act together. */
+  /** They act together. At least one, unless a support moves the body by a distance. */
   loads: readonly Load[];
 };
 
@@ -293,7 +299,10 @@ export declare function createSolver(wasm: BufferSource | WebAssembly.Module): P
 /** Later kinds of study get a result with their own `type`. */
 export type Result = StaticResult;
 
-/** Plain data, like a mesh. It holds no time and no date: the same input gives the same bytes. */
+/**
+ * Plain data, like a mesh. It holds no time and no date: the same input gives
+ * the same bytes in the same browser. No number is NaN or infinite.
+ */
 export type StaticResult = {
   type: "static";
   format: 1;
@@ -305,7 +314,7 @@ export type StaticResult = {
   stressMPa: Float64Array;
   /** One for each node of `surface`. */
   vonMisesMPa: Float64Array;
-  /** Yield strength by von Mises stress, one for each node of `surface`. */
+  /** Yield strength by von Mises stress, one for each node of `surface`. From 0.01 to 10,000, and 10,000 where there is no stress. */
   safetyFactor: Float64Array;
   summary: StaticSummary;
   /** Those of the mesh too. */
@@ -327,7 +336,7 @@ export type ResultSurface = {
 export type Peak = {
   value: number;
   atMm: [number, number, number];
-  /** A face that the place lies on. Null inside the body. */
+  /** A face that the place lies on. Null inside the body, where `atMm` is the middle of an element or a node. */
   face: FaceNumber | null;
 };
 
@@ -339,7 +348,7 @@ export type StaticSummary = {
    * inner corner and at the rim of a fixed face it grows with a finer mesh.
    */
   maxVonMisesMPa: Peak;
-  /** Yield strength by `maxVonMisesMPa`. */
+  /** Yield strength by `maxVonMisesMPa`. From 0.01 to 10,000, and 10,000 without stress. */
   minSafetyFactor: number;
   /** Sum of all loads. */
   appliedForceN: [number, number, number];
