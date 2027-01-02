@@ -67,7 +67,10 @@ function checkMesh(mesh: Mesh): void {
   const wrong = (cause: string) => new EngineError("wrong-mesh", "This mesh was not made by this version of the package, or it is damaged. Mesh the part again.", { cause });
   if (mesh?.format !== 1 || mesh.engine !== engineInfo.id) throw wrong(`made by ${mesh?.engine}`);
   const { nodesMm, elements, triangles, triangleFaces, minSicn } = mesh;
-  if (!(nodesMm instanceof Float64Array) || ![elements, triangles, triangleFaces].every((list) => list instanceof Uint32Array)) throw wrong("no typed arrays");
+  const lists = [elements, triangles, triangleFaces];
+  if (!(nodesMm instanceof Float64Array) || !lists.every((list) => list instanceof Uint32Array)) throw wrong("no typed arrays");
+  // As one is here after it was handed over to another thread.
+  if (![nodesMm, ...lists].every(({ length }) => length > 0)) throw wrong("an empty array");
   if (!(minSicn >= MESH_QUALITY_REJECT_MIN_SICN)) throw new EngineError("mesh-quality", "The worst element of the mesh is almost flat. Mesh the part again with another size.", { minSicn, leastSicn: MESH_QUALITY_REJECT_MIN_SICN });
   if (mesh.checksum !== checksumOf(mesh)) throw wrong("the checksum");
 }

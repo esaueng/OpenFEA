@@ -106,6 +106,27 @@ describe("a mesh from a store", () => {
     expect(solve(stored).summary.stretched).toEqual(made.stretched);
   });
 
+  test("is taken after a round trip through JSON, also with a minus zero", () => {
+    const made = withNumber("nodesMm", mesh.nodesMm.indexOf(0), -0);
+    const { nodesMm, elements, triangles, triangleFaces, ...rest } = { ...made, checksum: checksumOf(made) };
+    const text = JSON.stringify({ ...rest, lists: [nodesMm, elements, triangles, triangleFaces].map((list) => Array.from(list)) });
+    const { lists, ...read } = JSON.parse(text);
+    const [nodes, ...others] = lists as number[][];
+    const [readElements, readTriangles, readFaces] = others.map((list) => Uint32Array.from(list));
+    const stored = { ...read, nodesMm: Float64Array.from(nodes!), elements: readElements, triangles: readTriangles, triangleFaces: readFaces } as Mesh;
+    expect(Object.is(stored.nodesMm[mesh.nodesMm.indexOf(0)], 0)).toBe(true);
+    expect(solve(stored).summary.reactionForceN[2]).toBeCloseTo(1000, 3);
+  });
+
+  test("is refused where it was handed over from, and taken where it went", () => {
+    for (const name of ["nodesMm", "elements", "triangles", "triangleFaces"] as const) {
+      const here = structuredClone(mesh);
+      const there = structuredClone(here, { transfer: [here[name].buffer] });
+      expect(() => solve(here)).toThrow(expect.objectContaining({ code: "wrong-mesh" }));
+      expect(solve(there).summary.unknowns).toBe(mesh.nodesMm.length);
+    }
+  });
+
   // The first two are usable meshes, which only the checksum tells from the one that was made.
   test.each<[string, Mesh]>([
     ["a triangle on another face", withNumber("triangleFaces", mesh.triangleFaces.indexOf(5), 0)],

@@ -15,7 +15,8 @@ export function checksumOf({ format, engine, nodesMm, elements, triangles, trian
     second = Math.imul(second ^ word, 0x85ebca6b);
     second ^= second >>> 13;
   };
-  for (const list of [Uint32Array.from(rest, (letter) => letter.codePointAt(0)!), nodesMm, elements, triangles, triangleFaces]) {
+  // JSON writes a minus zero as 0, which is the same number with other bits.
+  for (const list of [Uint32Array.from(rest, (letter) => letter.codePointAt(0)!), nodesMm.map((value) => value + 0), elements, triangles, triangleFaces]) {
     const words = new Uint32Array(list.buffer, list.byteOffset, list.byteLength / 4);
     // The length too, so that nothing can move from the end of one list to the start of the next.
     add(words.length);

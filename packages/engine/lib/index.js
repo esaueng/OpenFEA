@@ -181,7 +181,7 @@ function mostUnknowns(maxUnknowns, maxMemoryBytes) {
 
 // libs/openfea-engine/src/info.ts
 var VERSION = "0.1.0";
-var ID = "f6fd1e6cc0db0c029d69fc813334aa078e8bd906fcf2cfbffc8b2279bdb647a1";
+var ID = "bc26fdab74beaea3b45c960ebbdbdd1953c8fdecafb1eaf84bdcaa2b06944f7e";
 var REMUS_COMMIT = "e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74";
 var engineInfo = { version: VERSION, id: ID, remusCommit: REMUS_COMMIT };
 var WASM_HASHES = { mesher: "14e2577e5ea62089a3d61113976342252cc04d5661491332230ead799cab0832", solver: "25b1c90690665a7607779f5bd2307e004ae78f99d1c22345e09841c0a139368c" };
@@ -5019,7 +5019,7 @@ function checksumOf({ format, engine, nodesMm, elements, triangles, triangleFace
     second = Math.imul(second ^ word, 2246822507);
     second ^= second >>> 13;
   };
-  for (const list of [Uint32Array.from(rest, (letter) => letter.codePointAt(0)), nodesMm, elements, triangles, triangleFaces]) {
+  for (const list of [Uint32Array.from(rest, (letter) => letter.codePointAt(0)), nodesMm.map((value) => value + 0), elements, triangles, triangleFaces]) {
     const words = new Uint32Array(list.buffer, list.byteOffset, list.byteLength / 4);
     add2(words.length);
     for (let at = 0; at < words.length; at += 1) add2(words[at]);
@@ -18649,7 +18649,9 @@ function checkMesh(mesh) {
   const wrong = (cause) => new EngineError("wrong-mesh", "This mesh was not made by this version of the package, or it is damaged. Mesh the part again.", { cause });
   if (mesh?.format !== 1 || mesh.engine !== engineInfo.id) throw wrong(`made by ${mesh?.engine}`);
   const { nodesMm, elements, triangles, triangleFaces, minSicn } = mesh;
-  if (!(nodesMm instanceof Float64Array) || ![elements, triangles, triangleFaces].every((list) => list instanceof Uint32Array)) throw wrong("no typed arrays");
+  const lists = [elements, triangles, triangleFaces];
+  if (!(nodesMm instanceof Float64Array) || !lists.every((list) => list instanceof Uint32Array)) throw wrong("no typed arrays");
+  if (![nodesMm, ...lists].every(({ length: length2 }) => length2 > 0)) throw wrong("an empty array");
   if (!(minSicn >= MESH_QUALITY_REJECT_MIN_SICN)) throw new EngineError("mesh-quality", "The worst element of the mesh is almost flat. Mesh the part again with another size.", { minSicn, leastSicn: MESH_QUALITY_REJECT_MIN_SICN });
   if (mesh.checksum !== checksumOf(mesh)) throw wrong("the checksum");
 }
