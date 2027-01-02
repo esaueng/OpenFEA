@@ -75,6 +75,7 @@ pub fn repair_step(bytes: &[u8]) -> Result<Repair, Refusal> {
             if check.solids != report.after.solids
                 || check.loose_faces + check.unread_faces > 0
                 || check.has_solid_without_volume
+                || check.inside_out_solids + check.mixed_solids > 0
             {
                 return Err(refusal("unsupported", "the repaired file is not closed"));
             }
@@ -138,6 +139,8 @@ fn word_for(doubt: &StepRepairDoubt) -> &'static str {
         StepRepairDoubt::SeveralSolids => "several-solids",
         StepRepairDoubt::UnreadFaces => "unread-faces",
         StepRepairDoubt::UnplacedBodies => "unplaced-bodies",
+        StepRepairDoubt::TurnedSolids => "turned-solids",
+        StepRepairDoubt::TurnedFaces => "turned-faces",
         // The enum may grow with the kernel.
         _ => "other",
     }

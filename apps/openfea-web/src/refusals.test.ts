@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { meshFailure, previewFailure, repairFailure, uncheckedBecause } from "./refusals";
 
 const CODES: Record<CadRefusalCode, true> = {
-  "no-solids": true, "not-solid": true, "not-closed": true, unreadable: true, damaged: true, unmeasurable: true,
+  "no-solids": true, "not-solid": true, "not-closed": true, "inside-out": true, "mixed-sides": true, unreadable: true, damaged: true, unmeasurable: true,
   untriangulated: true, "too-large": true, unsupported: true, "no-joining": true, unmeshed: true, stopped: true
 };
 const ALL = Object.keys(CODES) as CadRefusalCode[];

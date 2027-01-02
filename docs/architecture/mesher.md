@@ -1047,6 +1047,7 @@ Gmsh is a development dependency. The tests compare with it through `@openfea/me
 | Parts that the mesher refuses, or for which its elements are too flat | There is no mesh, and why. See [What is missing](#what-is-missing) |
 | Files that our reader refuses: what it calls damaged, several `DATA` sections, solids built from primitives, edges further from their faces than it allows | Whether the part is a closed solid could not be checked. The upload and a run go on. If OpenCASCADE can not show the part either, the upload ends |
 | Gaps that the repair can not close | The gaps could not be closed here |
+| A solid of which some faces point inwards and others outwards. Gmsh does not look at that | That, and to export the part again |
 
 ### Checking and repairing
 
@@ -1060,14 +1061,17 @@ What the check can answer, and what the app does with it:
 | --- | --- |
 | Closed solids | The part is used |
 | No solid, loose faces, or a solid without volume | The part is open or invalid |
+| A solid whose faces all point inwards (`insideOutSolids`) | The message says so and not that there are gaps. **Close the gaps** turns it round |
+| A solid of which only some do (`mixedSolids`) | The part is shown and can not be run. No repair is offered, as nothing tells which faces are right |
+| On which side of its faces a solid is can not be told | The part is not checked |
 | Faces that the file names but does not hold in full (`unreadFaces`) | The part is open. The message gives their number, and says that the file may be damaged |
 | An answer that the reader or the file speaks against, as said below | The part is not checked, and the picture of it is not used |
 | A volume that can not be told, bodies without a known place, a part of the file that it does not read, more work than it allows, faces without triangles | The part is not checked |
 | A damaged file | The part is not checked |
 
-**Ours answers only where nothing of ours speaks against it** (`stated.rs`). Remus calls a solid closed when its edges are used as often as they should be. It passes over items that it does not know beside a solid without a word, and it puts some things right in its own answer that other readers take as the file says them, such as a solid that is inside out. So three things have to hold, or there is no answer:
+**Ours answers only where nothing of ours speaks against it** (`stated.rs`). Remus calls a solid closed when its edges are used as often as they should be. It passes over items that it does not know beside a solid without a word, and it puts some things right in its own answer that other readers take as the file says them, such as the order of edges. So three things have to hold, or there is no answer:
 
-1. The reader that the display uses (`read_step`) finds the file closed or not as the check does, with as many faces. It reads the file again and looks whether the triangles close.
+1. The reader that the display uses (`read_step`) finds the file closed or not as the check does, with as many faces. It reads the file again and looks whether the triangles close. Of a solid that is inside out it has to find just that: closed, with all it encloses of the wrong sign. Neither the display nor the mesher takes such a solid, so it has to be repaired first.
 2. Every item that a shape representation lists is of a known type: a body, a point, a curve, an axis, a placed part, a set of points, curves and axes, or a drawing note. A note, such as a dimension with its text and arrows, says nothing about the shape. An assembly part that holds no body, only a loose sketch or point, does not count against the rest either.
 3. Remus noticed nothing about the part but changes within its accuracy. Three things count for open parts too: edges that do not lie on their face and edges that Remus had to put in order, because the triangles of that face are wrong or not those of other readers, and surfaces that it did not read, because they are in none of its numbers.
 
@@ -1075,19 +1079,20 @@ Until Remus 2026.3.65 our own code also looked whether the edges of a loop follo
 
 Each item is looked at once, however often the file refers to it, so the time grows with the size of the file. A part to be repaired has to meet the second point before the repair starts. A repaired file has to pass the whole check before it is handed over.
 
-This was tried on 595 files damaged on purpose: edges out of order, turned, used twice or missing, bounds and faces missing, doubled or turned, vertices and surfaces moved, and surfaces, curves, points and bodies beside a solid in nine kinds of representation. Before the rule the check called 333 closed, and the reader refused 88 of them. With it 182 are called closed and 56 open, and the reader agrees on each. Our mesher meshes all 182. The other 357 get no answer. In 169 files with one of these faults and a missing face too it holds as well: 62 are called open and 107 get no answer. A surface in a representation that is not one of shape, such as construction geometry, is no part of it, for Gmsh neither. In a file without a solid nothing tells that a face lies on another surface than its edges. It is called open, which it is, but its picture can be wrong.
+This was tried on 595 files damaged on purpose: edges out of order, turned, used twice or missing, bounds and faces missing, doubled or turned, vertices and surfaces moved, and surfaces, curves, points and bodies beside a solid in nine kinds of representation. Before the rule the check called 333 closed, and the reader refused 88 of them. With it 182 are called closed and 56 open, and the reader agrees on each. Our mesher meshes all 182. Another 14 have one face that points inwards, and the check says so. The other 343 get no answer. In 169 files with one of these faults and a missing face too it holds as well: 62 are called open and 107 get no answer. A surface in a representation that is not one of shape, such as construction geometry, is no part of it, for Gmsh neither. In a file without a solid nothing tells that a face lies on another surface than its edges. It is called open, which it is, but its picture can be wrong.
 
-The committed file was compared with Gmsh on 222 files: the parts of this repository, test files of `occt-import-js` and Remus, and parts made with gaps, missing faces and other faults. Status, fault and the numbers of solids, faces and loose faces were the same for 193. An empty file is refused before either is asked. These 19 get no answer from ours:
+The committed file was compared with Gmsh on 222 files: the parts of this repository, test files of `occt-import-js` and Remus, and parts made with gaps, missing faces and other faults. Status, fault and the numbers of solids, faces and loose faces were the same for 193. An empty file is refused before either is asked. These 18 get no answer from ours:
 
 - eight files that ours calls damaged. Gmsh reads none of them,
 - a file with two `DATA` sections, which Gmsh finds closed, and a solid built from primitives, only triangles and only wires, which it can not read,
 - one with a spline face whose edge is 0.00006 mm away from it, which is more than Remus allows. Gmsh finds it closed,
-- five that ours called closed before the rule, as Gmsh does: two with edges 0.05 and 1.1 mm off their faces, two with flat faces that have no edges of their own, and a solid that is inside out,
+- four that ours called closed before the rule, as Gmsh does: two with edges 0.05 and 1.1 mm off their faces, and two with flat faces that have no edges of their own,
 - a part with a gap in the border of a face, which Gmsh can not read.
 
-In nine ours differs and gives the answer. In four of them ours says closed and Gmsh does not. The other way round there is none.
+In ten ours differs and gives the answer. In four of them ours says closed and Gmsh does not. The other way round there is one, the solid that is inside out.
 
 - **Closed only with ours:** a half cylinder of splines and a band of a torus, of which Gmsh reads nothing, and two caps of a ball, where Gmsh finds no volume in one and an open face in the other. They have two to four faces, and our mesher meshes all four.
+- A solid that is inside out (one file) is called that. Gmsh does not look at the side of a face.
 - A solid that is flat (one file) is a solid without volume, where Gmsh finds none.
 - A face whose border crosses itself (one file) is one face, as in the file, and not two.
 - Two faces that refer to a missing curve (one file) are counted as not complete, and Gmsh counts them as faces. Both call the part open.
@@ -1102,7 +1107,7 @@ Gmsh also counts the seams of round faces as open edges. Ours does not, and for 
 - A side that was drawn 0.015 mm too high stays there, and the others are made longer. The block has 961.8 mm³ then, as drawn. Gmsh moves corners and gets 960.6.
 - Only Gmsh repaired these: a gap of 0.1 mm beside a round face, a solid with a copy of one of its faces beside it, the files above with two `DATA` sections and with the spline edge, and one with edges about 1 mm off a face.
 
-**Some repairs are a guess**, and ours says so (`doubts`): more than one new face, a new curved face, open faces in separate pieces, more than one solid, faces that were not complete in the file, and bodies without a known place. That was so for 11 of the 173. The part is used all the same. The Model panel says in words what was guessed and asks the user to compare the part with the real one (`repairDoubts.ts`), and the message after the repair says to look at it. A cover over a missing round corner makes the part 0.7% larger from corner to corner, for example.
+**Some repairs are a guess**, and ours says so (`doubts`): more than one new face, a new curved face, open faces in separate pieces, more than one solid, faces that were not complete in the file, a solid that was inside out, faces that lay the other way round than their neighbours, and bodies without a known place. That was so for 11 of the 173. The part is used all the same. The Model panel says in words what was guessed and asks the user to compare the part with the real one (`repairDoubts.ts`), and the message after the repair says to look at it. A cover over a missing round corner makes the part 0.7% larger from corner to corner, for example.
 
 The volumes in the report of a repair are an approximation: they come from triangles and are up to about 1% low on round parts. They only serve to compare the part before with the part after, and the app shows them nowhere.
 

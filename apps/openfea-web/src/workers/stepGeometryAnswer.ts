@@ -26,7 +26,9 @@ function inspectionOf(intake: Intake, check: StepCheck, withPreview: boolean): S
     orphanSurfaceCount: check.looseFaces,
     openBoundaryCurveCount: check.openEdges,
     unreadSurfaceCount: check.unreadFaces,
-    hasBodyWithoutVolume: check.hasSolidWithoutVolume
+    hasBodyWithoutVolume: check.hasSolidWithoutVolume,
+    insideOutVolumeCount: check.insideOutSolids,
+    mixedVolumeCount: check.mixedSolids
   });
   return { inspection, ...(withPreview && check.bodies.length ? { surfacePreview: previewOf(check) } : {}) };
 }

@@ -39,10 +39,12 @@ one body with [our own mesher](../openfea-mesher). Its faces have the numbers of
 `readStep`.
 
 `reader.checkStep(stepBytes, { triangles: false })` says whether the file holds
-closed solids, and counts loose and unreadable faces and open edges. It throws a
-`CadRefusal` where it can not tell.
+closed solids, and counts loose and unreadable faces, open edges, and solids
+that are inside out or only some of whose faces are. It throws a `CadRefusal`
+where it can not tell.
 
-`reader.repairStep(stepBytes)` closes the gaps and writes a new STEP file with
+`reader.repairStep(stepBytes)` closes the gaps, turns solids round that are
+inside out, and writes a new STEP file with
 exact faces. `doubts` says what of it is a guess.
 
 Calls block the calling thread; run them in a worker.

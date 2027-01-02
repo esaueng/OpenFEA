@@ -19,7 +19,7 @@ export type CadBody = {
 /** `origin` is a point on the axis. */
 export type CadSurface = { kind: "plane" } | { kind: "cylinder"; origin: [number, number, number]; axis: [number, number, number]; radius: number };
 
-export type CadRefusalCode = "not-solid" | "unreadable" | "no-solids" | "too-large" | "unmeasurable" | "untriangulated" | "not-closed" | "unsupported" | "unmeshed" | "no-joining" | "stopped" | "damaged";
+export type CadRefusalCode = "not-solid" | "inside-out" | "mixed-sides" | "unreadable" | "no-solids" | "too-large" | "unmeasurable" | "untriangulated" | "not-closed" | "unsupported" | "unmeshed" | "no-joining" | "stopped" | "damaged";
 
 /** The file was not read, or not meshed; nothing of it is returned. */
 export class CadRefusal extends Error {
@@ -136,6 +136,10 @@ export type StepCheck = {
   /** Faces that the file names without holding all of them. They are in no other count, and a body that lost one is no solid. */
   unreadFaces: number;
   hasSolidWithoutVolume: boolean;
+  /** Solids whose faces all point inwards. A repair turns them round, and the triangles here are turned already. */
+  insideOutSolids: number;
+  /** Solids of which some faces point inwards and others outwards. Nothing tells what they enclose, and no repair does either. */
+  mixedSolids: number;
   /** The triangles of each body, when they were asked for. Bodies that are no solids come last, as one. */
   bodies: Array<Pick<CadBody, "positions" | "indices" | "faceOffsets">>;
 };
@@ -143,7 +147,7 @@ export type StepCheck = {
 type StepMeasures = { solids: number; openEdges: number; looseFaces: number; /** Cubic millimetres, from triangles: up to about 1% low on round parts. Only for comparing before with after. */ volume: number | null; /** Of the box around everything. */ diagonal: number };
 
 /** Why a closed part may not be the one that was meant. */
-export type StepRepairDoubt = "several-new-faces" | "curved-face" | "separate-pieces" | "several-solids" | "unread-faces" | "unplaced-bodies" | "other";
+export type StepRepairDoubt = "several-new-faces" | "curved-face" | "separate-pieces" | "several-solids" | "unread-faces" | "unplaced-bodies" | "turned-solids" | "turned-faces" | "other";
 
 /** A part before and after its gaps were closed. Whether that is good enough is for the caller to say. */
 export type StepRepair = {

@@ -1541,6 +1541,16 @@ describe("RightPanel payload mass controls", () => {
     expect(html).not.toContain("Close the gaps");
   });
 
+  test("offers the repair for a part that is inside out, without a word of gaps in it", () => {
+    const project = uploadedStepProject("repairable", "The faces of this part point inwards, as if turned inside out. Close the gaps turns them round.");
+    Object.assign(project.geometryFiles[0]!.metadata.stepGeometry as object, { inspection: { issue: "inside_out" } });
+    const html = renderPanel("model", { project, onRepairModel: vi.fn() });
+    expect(html).toContain("point inwards");
+    expect(html).toContain("Nothing else of the shape is changed. Check the shape afterwards.");
+    expect(html).toMatch(/Close the gaps<\/button>/);
+    expect(html).not.toMatch(/has gaps|Small gaps/);
+  });
+
   test("says what of a repaired part is a guess", () => {
     const repaired = uploadedStepProject("repaired");
     Object.assign(repaired.geometryFiles[0]!.metadata.stepGeometry as object, { repair: { doubts: ["curved-face", "several-new-faces", "from-a-newer-version"] } });

@@ -114,7 +114,6 @@ describe("the check of a STEP file with Remus", () => {
   it.each<[string, string, string]>([
     ["the edges of a face are out of order", reordered, "unsupported"],
     ["they are, and a face is missing", openToo(reordered), "unsupported"],
-    ["the normal of a face looks inwards", turnedFace, "unsupported"],
     ["a face lies on another plane than its edges", otherPlane, "unsupported"],
     ["it does, and a face is missing", openToo(otherPlane), "unsupported"],
     ["a trimmed surface lies beside the solid", beside("#9010", "#9010=GEOMETRIC_SET('',(#9005));"), "unsupported"],
@@ -125,6 +124,46 @@ describe("the check of a STEP file with Remus", () => {
   ])("does not answer when %s", (_, step, code) => {
     expect(refusalOf(step)).toBe(code);
     expect(() => check(step, true)).toThrowError(CadRefusal);
+  });
+
+  /** The block with the normals of all its faces the other way round. */
+  const insideOut = block.replace(/(=\s*ADVANCED_FACE\([^;]*\.)([TF])(\.\))/g, (_, head: string, sense: string, tail: string) => `${head}${sense === "T" ? "F" : "T"}${tail}`);
+
+  it("says that a solid is inside out, and shows it the right way round", () => {
+    expect(insideOut.match(/=\s*ADVANCED_FACE\([^;]*\.F\.\)/g)?.length).not.toBe(block.match(/=\s*ADVANCED_FACE\([^;]*\.F\.\)/g)?.length);
+    const { insideOutSolids, mixedSolids, bodies, ...others } = check(insideOut, true);
+    expect({ insideOutSolids, mixedSolids }).toEqual({ insideOutSolids: 1, mixedSolids: 0 });
+    expect(others).toMatchObject({ solids: 1, faces: 7, looseFaces: 0, openEdges: 0, hasSolidWithoutVolume: false });
+    const volumeOf = ({ positions, indices }: { positions: Float32Array; indices: Uint32Array }) => {
+      const corner = (at: number) => [0, 1, 2].map((axis) => positions[3 * indices[at]! + axis]!) as [number, number, number];
+      let volume = 0;
+      for (let at = 0; at < indices.length; at += 3) {
+        const [[ax, ay, az], [bx, by, bz], [cx, cy, cz]] = [corner(at), corner(at + 1), corner(at + 2)];
+        volume += (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
+      }
+      return volume;
+    };
+    expect(volumeOf(bodies[0]!)).toBeCloseTo(volumeOf(check(block, true).bodies[0]!), 3);
+    // The display and the mesher take the file as it is, and say why not.
+    expect(() => reader.readStep(new TextEncoder().encode(insideOut), { chordRatio: 2e-3, angle: 0.5 })).toThrowError(expect.objectContaining({ code: "inside-out" }));
+  });
+
+  it("says that only some faces are, which nothing can put right", () => {
+    for (const step of [turnedFace, insideOut.replace(/(#17\s*=\s*ADVANCED_FACE\([^;]*)\.T\.\)/, "$1.F.)")]) {
+      expect(check(step)).toMatchObject({ solids: 1, insideOutSolids: 0, mixedSolids: 1 });
+      expect(() => reader.readStep(new TextEncoder().encode(step), { chordRatio: 2e-3, angle: 0.5 })).toThrowError(expect.objectContaining({ code: "mixed-sides" }));
+      expect(() => reader.repairStep(new TextEncoder().encode(step))).toThrowError(CadRefusal);
+    }
+  });
+
+  it("turns a solid that is inside out round, and then it is closed and can be meshed", () => {
+    const healthy = reader.repairStep(new TextEncoder().encode(block));
+    const repaired = reader.repairStep(new TextEncoder().encode(insideOut));
+    expect(repaired).toMatchObject({ caps: 0, doubts: ["turned-solids"], before: { solids: 1 }, after: { solids: 1, faces: 7, looseFaces: 0 } });
+    expect(repaired.after.volume).toBeCloseTo(healthy.after.volume!, 6);
+    expect(counts(new TextDecoder().decode(repaired.step))).toMatchObject({ solids: 1, faces: 7, looseFaces: 0, hasSolidWithoutVolume: false });
+    expect(reader.checkStep(repaired.step, { triangles: false })).toMatchObject({ insideOutSolids: 0, mixedSolids: 0 });
+    expect(reader.meshStep(repaired.step, { size: 6, minSize: 1.2, elementsPerCircle: 10, maxNodes: 100_000 }).tets.length).toBeGreaterThan(0);
   });
 
   it("answers when two edges end in vertices of their own at one place", () => {
@@ -194,11 +233,11 @@ describe("the check of a STEP file with Remus", () => {
   }, 60_000);
 
   it("calls closed only what the reader reads, with as many faces", () => {
-    for (const step of [block, reordered, turnedFace, otherPlane, beside("#9005"), openToo(block)]) {
+    for (const step of [block, reordered, turnedFace, insideOut, otherPlane, beside("#9005"), openToo(block)]) {
       let closed = -1;
       try {
-        const { solids, faces, looseFaces } = check(step);
-        closed = solids > 0 && looseFaces === 0 ? faces : 0;
+        const { solids, faces, looseFaces, insideOutSolids, mixedSolids } = check(step);
+        closed = solids > 0 && looseFaces + insideOutSolids + mixedSolids === 0 ? faces : 0;
       } catch { /* It can not tell. */ }
       let read = 0;
       try { read = reader.readStep(new TextEncoder().encode(step), { chordRatio: 1e-4, angle: 0.12 }).flatMap(({ faceOffsets }) => [...faceOffsets.slice(1)]).length; } catch { /* Not closed. */ }

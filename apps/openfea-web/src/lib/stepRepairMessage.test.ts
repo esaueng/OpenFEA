@@ -24,3 +24,26 @@ test.each([
   expect(kept.status).toBe("repaired");
   expect(kept.repair.doubts).toEqual(doubts);
 });
+
+test("says that a part was inside out, and not that it had gaps", async () => {
+  vi.stubGlobal("Worker", class {});
+  const message = "The faces of this part point inwards, as if turned inside out. Close the gaps turns them round.";
+  inspect.mockResolvedValue({ inspection: { ...SOLID, status: "invalid", repairable: true, issue: "inside_out", message } });
+  repair.mockResolvedValue({ stepContent: new TextEncoder().encode("turned"), inspection: SOLID, repair: { ...REPORT, method: "heal", cappedSurfaceCount: 0, originalVolumeCount: 1, repairedVolumeCount: 1, doubts: ["turned-solids"] } });
+  const uploaded = await uploadModel(bracketDemoProject.id, new File(["inwards"], "inwards.step"), bracketDemoProject);
+  expect(uploaded.message).toContain(message);
+  expect(uploaded.message).not.toContain("It has gaps");
+  expect(uploaded.project.geometryFiles[0]?.metadata.stepGeometry).toMatchObject({ status: "repairable", message });
+  const turned = await repairUploadedStepModel(uploaded.project.id, uploaded.project);
+  expect(turned.message).toContain("The faces of the part are turned round, and point outwards now. Look at the part. Material,");
+  expect(turned.project.geometryFiles[0]?.metadata.stepGeometry).toMatchObject({ status: "repaired", message: "This part was inside out, and its faces were turned round here. Look at the part and compare it with the real one before you rely on the results." });
+});
+
+test("opens a part of which only some faces point inwards, and offers no repair", async () => {
+  vi.stubGlobal("Worker", class {});
+  const message = "Some faces of this part point inwards and others outwards, so nobody knows on which side it is solid.";
+  inspect.mockResolvedValue({ inspection: { ...SOLID, status: "invalid", issue: "mixed_sides", message } });
+  const uploaded = await uploadModel(bracketDemoProject.id, new File(["mixed"], "mixed.step"), bracketDemoProject);
+  expect(uploaded.message).toContain(message);
+  expect(uploaded.project.geometryFiles[0]?.metadata.stepGeometry).toMatchObject({ status: "unrepairable", message });
+});

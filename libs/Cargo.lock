@@ -249,7 +249,7 @@ dependencies = [
 [[package]]
 name = "remus-algo"
 version = "2026.3.3"
-source = "git+https://github.com/esaueng/remus?rev=cea32eefd080921e234fb61eebfc7c9bef6f2cff#cea32eefd080921e234fb61eebfc7c9bef6f2cff"
+source = "git+https://github.com/esaueng/remus?rev=e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74#e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74"
 dependencies = [
  "log",
  "remus-math",
@@ -260,7 +260,7 @@ dependencies = [
 [[package]]
 name = "remus-blend"
 version = "2026.3.3"
-source = "git+https://github.com/esaueng/remus?rev=cea32eefd080921e234fb61eebfc7c9bef6f2cff#cea32eefd080921e234fb61eebfc7c9bef6f2cff"
+source = "git+https://github.com/esaueng/remus?rev=e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74#e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74"
 dependencies = [
  "log",
  "remus-geometry",
@@ -272,7 +272,7 @@ dependencies = [
 [[package]]
 name = "remus-check"
 version = "2026.3.3"
-source = "git+https://github.com/esaueng/remus?rev=cea32eefd080921e234fb61eebfc7c9bef6f2cff#cea32eefd080921e234fb61eebfc7c9bef6f2cff"
+source = "git+https://github.com/esaueng/remus?rev=e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74#e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74"
 dependencies = [
  "remus-geometry",
  "remus-math",
@@ -284,7 +284,7 @@ dependencies = [
 [[package]]
 name = "remus-geometry"
 version = "2026.3.3"
-source = "git+https://github.com/esaueng/remus?rev=cea32eefd080921e234fb61eebfc7c9bef6f2cff#cea32eefd080921e234fb61eebfc7c9bef6f2cff"
+source = "git+https://github.com/esaueng/remus?rev=e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74#e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74"
 dependencies = [
  "remus-math",
  "thiserror",
@@ -293,7 +293,7 @@ dependencies = [
 [[package]]
 name = "remus-heal"
 version = "2026.3.3"
-source = "git+https://github.com/esaueng/remus?rev=cea32eefd080921e234fb61eebfc7c9bef6f2cff#cea32eefd080921e234fb61eebfc7c9bef6f2cff"
+source = "git+https://github.com/esaueng/remus?rev=e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74#e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74"
 dependencies = [
  "bitflags",
  "log",
@@ -306,7 +306,7 @@ dependencies = [
 [[package]]
 name = "remus-io"
 version = "2026.3.3"
-source = "git+https://github.com/esaueng/remus?rev=cea32eefd080921e234fb61eebfc7c9bef6f2cff#cea32eefd080921e234fb61eebfc7c9bef6f2cff"
+source = "git+https://github.com/esaueng/remus?rev=e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74#e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74"
 dependencies = [
  "quick-xml",
  "remus-math",
@@ -321,7 +321,7 @@ dependencies = [
 [[package]]
 name = "remus-math"
 version = "2026.3.3"
-source = "git+https://github.com/esaueng/remus?rev=cea32eefd080921e234fb61eebfc7c9bef6f2cff#cea32eefd080921e234fb61eebfc7c9bef6f2cff"
+source = "git+https://github.com/esaueng/remus?rev=e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74#e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74"
 dependencies = [
  "log",
  "robust",
@@ -332,7 +332,7 @@ dependencies = [
 [[package]]
 name = "remus-offset"
 version = "2026.3.3"
-source = "git+https://github.com/esaueng/remus?rev=cea32eefd080921e234fb61eebfc7c9bef6f2cff#cea32eefd080921e234fb61eebfc7c9bef6f2cff"
+source = "git+https://github.com/esaueng/remus?rev=e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74#e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74"
 dependencies = [
  "log",
  "remus-geometry",
@@ -344,7 +344,7 @@ dependencies = [
 [[package]]
 name = "remus-operations"
 version = "2026.3.3"
-source = "git+https://github.com/esaueng/remus?rev=cea32eefd080921e234fb61eebfc7c9bef6f2cff#cea32eefd080921e234fb61eebfc7c9bef6f2cff"
+source = "git+https://github.com/esaueng/remus?rev=e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74#e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74"
 dependencies = [
  "log",
  "rayon",
@@ -364,7 +364,7 @@ dependencies = [
 [[package]]
 name = "remus-sketch"
 version = "2026.3.3"
-source = "git+https://github.com/esaueng/remus?rev=cea32eefd080921e234fb61eebfc7c9bef6f2cff#cea32eefd080921e234fb61eebfc7c9bef6f2cff"
+source = "git+https://github.com/esaueng/remus?rev=e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74#e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74"
 dependencies = [
  "thiserror",
 ]
@@ -372,7 +372,7 @@ dependencies = [
 [[package]]
 name = "remus-topology"
 version = "2026.3.3"
-source = "git+https://github.com/esaueng/remus?rev=cea32eefd080921e234fb61eebfc7c9bef6f2cff#cea32eefd080921e234fb61eebfc7c9bef6f2cff"
+source = "git+https://github.com/esaueng/remus?rev=e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74#e7e8fd1b3b451bbe5e2b0f2926d9c6a0356ede74"
 dependencies = [
  "remus-math",
  "smallvec",

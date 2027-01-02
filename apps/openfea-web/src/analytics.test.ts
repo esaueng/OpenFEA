@@ -158,7 +158,9 @@ describe('which mesher made a mesh', () => {
     // Only for a request to join bodies, which the app does not make.
     'no-joining':'gmsh_other',
     // Only from the check and the repair of a part, which make no mesh.
-    damaged:'gmsh_other'
+    damaged:'gmsh_other',
+    // New since no mesh is made by Gmsh any more.
+    'inside-out':'gmsh_other', 'mixed-sides':'gmsh_other'
   };
   const OTHERS = {'several-bodies':'gmsh_several_bodies', 'local-sizes':'gmsh_local_sizes', connections:'gmsh_connections', units:'gmsh_units', 'flat-elements':'gmsh_flat_elements', timeout:'gmsh_timeout'};
   it('is counted in the report after opt-in only, as a code, and is never sent', () => {

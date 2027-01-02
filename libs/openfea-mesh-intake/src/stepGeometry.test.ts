@@ -18,6 +18,15 @@ describe("what a check of a STEP part says", () => {
     expect(stepGeometryInspection(findings)).toMatchObject({ repairable: false, ...expected });
   });
 
+  it.each([
+    ["all of it is inside out", { ...HEALTHY, insideOutVolumeCount: 1 }, { repairable: true, issue: "inside_out", message: "The faces of this part point inwards, as if turned inside out. Close the gaps turns them round." }],
+    ["one of its bodies is", { ...HEALTHY, volumeCount: 3, insideOutVolumeCount: 1 }, { repairable: true, issue: "inside_out", message: "The faces of 1 of the 3 bodies point inwards, as if turned inside out. Close the gaps turns them round." }],
+    ["it is, and a face is loose, which no repair can place", { ...HEALTHY, insideOutVolumeCount: 1, orphanSurfaceCount: 1 }, { repairable: false, issue: "orphan_surfaces" }],
+    ["only some of its faces are", { ...HEALTHY, mixedVolumeCount: 1, insideOutVolumeCount: 1 }, { repairable: false, issue: "mixed_sides", message: "Some faces of this part point inwards and others outwards, so nobody knows on which side it is solid. Export it again from your CAD program as a solid body." }]
+  ])("when %s, and does not speak of gaps", (_, findings, expected) => {
+    expect(stepGeometryInspection(findings)).toMatchObject(expected);
+  });
+
   it("only reports open edges of a healthy solid", () => {
     const inspection = stepGeometryInspection({ ...HEALTHY, openBoundaryCurveCount: 8 });
     expect(inspection).toEqual({ status: "solid", volumeCount: 1, surfaceCount: 6, orphanSurfaceCount: 0, openBoundaryCurveCount: 8, surfaceMeshValid: true, repairable: false });

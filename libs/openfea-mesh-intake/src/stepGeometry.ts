@@ -10,7 +10,7 @@ export type StepGeometryInspection = {
   openBoundaryCurveCount: number;
   surfaceMeshValid: boolean;
   repairable: boolean;
-  issue?: "no_solid_volume" | "open_boundaries" | "orphan_surfaces" | "degenerate_volume" | "invalid_surface_loop" | "import_failed";
+  issue?: "no_solid_volume" | "open_boundaries" | "orphan_surfaces" | "degenerate_volume" | "inside_out" | "mixed_sides" | "invalid_surface_loop" | "import_failed";
   message?: string;
 };
 
@@ -85,12 +85,16 @@ export type StepGeometryFindings = "unreadable" | {
   /** What is wrong with a face that cannot be meshed. */
   surfaceFault?: string;
   hasBodyWithoutVolume: boolean;
+  /** Bodies whose faces all point inwards, which a repair turns round. */
+  insideOutVolumeCount?: number;
+  /** Bodies of which only some do. */
+  mixedVolumeCount?: number;
 };
 
 /** Whether the part is a closed solid. The first thing that is wrong counts. */
 export function stepGeometryInspection(findings: StepGeometryFindings): StepGeometryInspection {
   if (findings === "unreadable") return notImported("This STEP file could not be read. It may be damaged; export it again.");
-  const { volumeCount, surfaceCount, orphanSurfaceCount, openBoundaryCurveCount, unreadSurfaceCount = 0, surfaceFault, hasBodyWithoutVolume } = findings;
+  const { volumeCount, surfaceCount, orphanSurfaceCount, openBoundaryCurveCount, unreadSurfaceCount = 0, surfaceFault, hasBodyWithoutVolume, insideOutVolumeCount = 0, mixedVolumeCount = 0 } = findings;
   if (volumeCount === 0 && surfaceCount === 0) return notImported("The STEP file has no solid body and no faces.");
   const counted = { volumeCount, surfaceCount, orphanSurfaceCount, openBoundaryCurveCount, surfaceMeshValid: surfaceFault === undefined, repairable: false };
   const unread = unreadSurfaceCount === 0 ? "" : `${unreadSurfaceCount.toLocaleString()} ${unreadSurfaceCount === 1 ? "face is" : "faces are"} not complete in the file. It may be damaged; export it again if you can.`;
@@ -99,6 +103,12 @@ export function stepGeometryInspection(findings: StepGeometryFindings): StepGeom
   }
   if (volumeCount === 0) {
     return { status: "open_shell", ...counted, issue: "no_solid_volume", message: ["The part has gaps between its faces, so it is not a closed solid yet.", unread].filter(Boolean).join(" ") };
+  }
+  if (mixedVolumeCount > 0) {
+    return {
+      status: "invalid", ...counted, issue: "mixed_sides",
+      message: "Some faces of this part point inwards and others outwards, so nobody knows on which side it is solid. Export it again from your CAD program as a solid body."
+    };
   }
   if (hasBodyWithoutVolume) {
     return { status: "invalid", ...counted, issue: "degenerate_volume", message: "The STEP file has a solid body without volume." };
@@ -111,6 +121,10 @@ export function stepGeometryInspection(findings: StepGeometryFindings): StepGeom
       issue: "orphan_surfaces",
       message: [loose, unread].filter(Boolean).join(" ")
     };
+  }
+  if (insideOutVolumeCount > 0) {
+    const what = insideOutVolumeCount === volumeCount ? "this part" : `${insideOutVolumeCount.toLocaleString()} of the ${volumeCount.toLocaleString()} bodies`;
+    return { status: "invalid", ...counted, repairable: true, issue: "inside_out", message: `The faces of ${what} point inwards, as if turned inside out. Close the gaps turns them round.` };
   }
   // Seams on otherwise valid solids do not always cancel out in Gmsh. A real
   // volume whose faces can be meshed decides; the open edges are only reported.

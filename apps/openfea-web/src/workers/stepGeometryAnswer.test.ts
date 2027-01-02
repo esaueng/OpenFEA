@@ -6,11 +6,20 @@ import { CadRefusal, createCadReader, type CadReader, type StepCheck, type StepR
 import * as intake from "@openfea/mesh-intake";
 import { inspectStepGeometry, repairStepGeometry } from "@openfea/mesh-intake/gmsh";
 import { describe, expect, it, vi } from "vitest";
+import { readStepFileForDisplay } from "../stepDisplayTessellation";
+import { stepAttributionForRegistry, stepFaceRegistryFromBase64 } from "../stepFaces";
 import { runMeshOperation } from "./meshOperations";
 import type { MeshWorkerResults } from "./meshProtocol";
 
+vi.mock("./stepDisplayWorkerClient", () => ({
+  readStepFileInDisplayWorker: async (content: Uint8Array) => {
+    const { default: occtimportjs } = await import("occt-import-js");
+    return readStepFileForDisplay(await occtimportjs(), content);
+  }
+}));
+
 const BLOCK = readFileSync(new URL("../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step", import.meta.url));
-const HEALTHY: StepCheck = { solids: 1, faces: 7, looseFaces: 0, openEdges: 0, unreadFaces: 0, hasSolidWithoutVolume: false, bodies: [] };
+const HEALTHY: StepCheck = { solids: 1, faces: 7, looseFaces: 0, openEdges: 0, unreadFaces: 0, hasSolidWithoutVolume: false, insideOutSolids: 0, mixedSolids: 0, bodies: [] };
 const CLOSED: StepRepair = {
   step: new Uint8Array([1, 2, 3]), tolerance: 0.0175, caps: 1, doubts: [],
   before: { solids: 0, openEdges: 4, looseFaces: 5, volume: null, diagonal: 17.5 },
@@ -36,6 +45,8 @@ describe("the check of a STEP part", { timeout: 60_000 }, () => {
     ["an empty file", { solids: 0, faces: 0 }, "import_failed"],
     ["no solid", { solids: 0, looseFaces: 7 }, "no_solid_volume"],
     ["a flat solid", { hasSolidWithoutVolume: true }, "degenerate_volume"],
+    ["a solid that is inside out", { insideOutSolids: 1 }, "inside_out"],
+    ["a solid that is so in part", { mixedSolids: 1 }, "mixed_sides"],
     ["a loose face", { looseFaces: 1 }, "orphan_surfaces"],
     ["a face that is not complete in the file", { unreadFaces: 1 }, "orphan_surfaces"]
   ])("takes %s as an answer about the part", async (_, change, issue) => {
@@ -134,6 +145,24 @@ describe("the committed cad.wasm", { timeout: 60_000 }, () => {
 #9004=PLANE('',#9003);#9005=RECTANGULAR_TRIMMED_SURFACE('',#9004,0.,10.,0.,10.,.T.,.T.);#9006=GEOMETRIC_SET('',(#9005));`)]
   ])("does not judge a part %s", async (_, content) => {
     await expect(inspect(load, { content, preview: true })).rejects.toMatchObject({ name: "CadRefusal", code: "unsupported" });
+  });
+
+  it("turns a part round that is inside out, and meshes it then", async () => {
+    const content = Buffer.from(BLOCK.toString("utf8").replace(/(=\s*ADVANCED_FACE\([^;]*\.)([TF])(\.\))/g, (_, head: string, sense: string, tail: string) => `${head}${sense === "T" ? "F" : "T"}${tail}`));
+    expect((await inspect(load, { content })).inspection).toMatchObject({ repairable: true, issue: "inside_out" });
+    const mesh = async (part: Uint8Array) => {
+      const attribution = stepAttributionForRegistry(await stepFaceRegistryFromBase64(Buffer.from(part).toString("base64")));
+      const payload = { stepContent: contentOf(part), attribution, ownMesher: { sizeMm: 6, minSizeMm: 1.2, maxNodes: 100_000 } };
+      return runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, load) as Promise<MeshWorkerResults["meshStepFile"]>;
+    };
+    await expect(mesh(content)).rejects.toMatchObject({ code: "inside-out" });
+    const { stepContent, repair: { doubts, repairedVolumeMm3 }, inspection } = await repair(load, content);
+    expect({ doubts, status: inspection.status }).toEqual({ doubts: ["turned-solids"], status: "solid" });
+    // Gmsh does not look at the normals, and meshed the part as it came.
+    const gmsh = await repairStepGeometry(new Uint8Array(content));
+    expect(Math.abs(repairedVolumeMm3! / gmsh.repair.repairedVolumeMm3! - 1)).toBeLessThan(0.002);
+    expect((await inspect(load, { content: stepContent })).inspection).toMatchObject({ status: "solid", surfaceCount: 7 });
+    expect((await mesh(stepContent)).mesher).toBe("openfea");
   });
 
   it("closes a part without one of its faces, to the size that Gmsh gives it", async () => {

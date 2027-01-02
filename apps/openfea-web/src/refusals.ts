@@ -9,6 +9,9 @@ const NO_MESH: Record<CadRefusalCode, (why: string) => string> = {
   "no-solids": () => `The file holds no solid body, so there is nothing to mesh. ${EXPORT_AGAIN}`,
   "not-solid": (why) => `The part is not a closed solid body: ${why}. ${EXPORT_AGAIN}`,
   "not-closed": (why) => `The part is not a closed solid body: ${why}. ${EXPORT_AGAIN}`,
+  // The check of an upload offers the repair. A project from before it has the part as it came.
+  "inside-out": () => "The faces of this part point inwards, as if it were turned inside out. Upload it again, and use Close the gaps.",
+  "mixed-sides": () => `The faces of this part do not agree on which side it is solid: some point inwards and others outwards. ${EXPORT_AGAIN}`,
   unreadable: (why) => `The mesher cannot read this STEP file: ${why}. ${EXPORT_AGAIN}`,
   damaged: (why) => `The mesher cannot read this STEP file: ${why}. ${EXPORT_AGAIN}`,
   unmeasurable: (why) => `The mesher cannot follow the shape of this part: ${why}. ${EXPORT_AGAIN}`,
@@ -25,6 +28,8 @@ const UNCHECKED: Partial<Record<string, string>> = {
   unsupported: "the file holds something that the check does not know",
   unreadable: "the check could not read all of the file",
   damaged: "the check could not read all of the file",
+  "inside-out": "its faces point inwards",
+  "mixed-sides": "on which side of its faces it is solid could not be told",
   untriangulated: "the shape of a face could not be followed",
   unmeasurable: "the size of a body could not be told",
   "too-large": "the part has too many details for the check",

@@ -15,7 +15,7 @@ import { coreMeshStatisticsForStudy, structuredBlockGrid, geometrySourceForStudy
 import { CONVERGENCE_PRESETS, runStaticMeshConvergence, type ConvergenceProbe, type ConvergenceSetup } from "../meshConvergence";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { repairFailure, uncheckedBecause } from "../refusals";
-import { REPAIRED_PART_NOTE, UNCHECKED_PART_NOTE, repairDoubtSentences } from "../repairDoubts";
+import { UNCHECKED_PART_NOTE, onlyTurnedRound, repairDoubtSentences, repairedPartNote } from "../repairDoubts";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL, isSupportedGeometryExtension } from "../geometryFormats";
 import { RESULTS_READY } from "../state/statusText";
 import { meshSummaryForPreset } from "./meshEstimates";
@@ -324,12 +324,15 @@ export async function repairUploadedStepModel(
     status: "repaired",
     inspection: repaired.inspection,
     repair: repaired.repair,
-    message: REPAIRED_PART_NOTE
+    message: repairedPartNote(repaired.repair).text
   }, mutationOptions);
   const isGuess = repairDoubtSentences(repaired.repair.doubts).length > 0;
+  const done = onlyTurnedRound(repaired.repair)
+    ? "The faces of the part are turned round, and point outwards now. Look at the part."
+    : `The gaps are closed${repaired.repair.method === "heal_and_cap" ? `, with ${repaired.repair.cappedSurfaceCount} new face${repaired.repair.cappedSurfaceCount === 1 ? "" : "s"}` : ""}.${isGuess ? " Some of the shape is a guess, so look at the part." : ""}`;
   return {
     ...response,
-    message: `The gaps are closed${repaired.repair.method === "heal_and_cap" ? `, with ${repaired.repair.cappedSurfaceCount} new face${repaired.repair.cappedSurfaceCount === 1 ? "" : "s"}` : ""}.${isGuess ? " Some of the shape is a guess, so look at the part." : ""} Material, supports, loads, the mesh and earlier runs were taken off, because the faces can have changed.`
+    message: `${done} Material, supports, loads, the mesh and earlier runs were taken off, because the faces can have changed.`
   };
 }
 
@@ -357,7 +360,8 @@ export function stepGeometryMetadataFromInspection(
     ? "repairable"
     : inspection.status === "solid"
       ? "solid"
-      : inspection.status === "invalid"
+      // The part can be looked at, unlike one of which nothing was read.
+      : inspection.status === "invalid" && inspection.issue !== "mixed_sides"
         ? "invalid"
         : "unrepairable";
   return { status, inspection, ...(inspection.message ? { message: inspection.message } : {}) };
@@ -379,6 +383,8 @@ function attachStepGeometryMetadata(project: Project, filename: string, stepGeom
 }
 
 function stepGeometryUploadNotice(stepGeometry: StepGeometryMetadata | undefined): string {
+  const { issue, message } = stepGeometry?.inspection ?? {};
+  if ((issue === "inside_out" || issue === "mixed_sides") && message) return message;
   if (stepGeometry?.status === "repairable") return "It has gaps between its faces. Close the gaps before you run.";
   if (stepGeometry?.status === "unrepairable") return "It has gaps between its faces that cannot be closed here. Export it again from your CAD program as a solid body.";
   if (stepGeometry?.status === "invalid") return stepGeometry.message ?? "The STEP file holds no valid solid body.";

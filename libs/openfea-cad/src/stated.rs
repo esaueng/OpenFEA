@@ -8,7 +8,7 @@
 //! Otherwise another program is asked.
 
 use crate::contents::{for_each_statement, is_a, references};
-use crate::{read_step, refusal, Fineness, Limits, Refusal};
+use crate::{read_bodies, refusal, Fineness, Limits, Refusal};
 use remus_io::step::StepImportDiagnostic;
 use std::collections::{HashMap, HashSet};
 
@@ -147,13 +147,15 @@ pub fn is_known(text: &str) -> Result<(), Refusal> {
 
 /// The reader finds the file closed or not as the check does, with as many
 /// faces, and Remus noticed nothing that makes its answer or the triangles of
-/// a face doubtful.
+/// a face doubtful. With `inside_out` Remus turned whole solids round, and the
+/// reader has to find them closed as they are stated.
 ///
 /// # Errors
 /// Says what speaks against the check.
 pub fn agrees(
     bytes: &[u8],
     closed: bool,
+    inside_out: bool,
     faces: usize,
     noticed: &[StepImportDiagnostic],
 ) -> Result<(), Refusal> {
@@ -166,12 +168,12 @@ pub fn agrees(
             StepImportDiagnostic::EdgesOffFaces { .. }
                 | StepImportDiagnostic::LoopReordered { .. }
                 | StepImportDiagnostic::SurfacesNotRead { .. }
-        ) || (closed && !is_harmless(notice))
+        ) || (closed && !is_harmless(notice) && !(inside_out && is_turning(notice)))
     };
     if let Some(notice) = noticed.iter().find(is_doubt) {
         return Err(refusal("unsupported", format!("{notice:?}")));
     }
-    let read = read_step(bytes, FINENESS, NO_LIMITS);
+    let read = read_bodies(bytes, FINENESS, NO_LIMITS, inside_out);
     if !closed {
         // A refusal can have another reason, but does not speak against it.
         return match read {
@@ -187,6 +189,15 @@ pub fn agrees(
         "unsupported",
         format!("the check counts {faces} faces and the reader {read}"),
     ))
+}
+
+/// What Remus says of a solid that it turned round as a whole.
+fn is_turning(notice: &StepImportDiagnostic) -> bool {
+    matches!(
+        notice,
+        StepImportDiagnostic::FaceNormalsInward { .. }
+            | StepImportDiagnostic::SolidTurnedRound { .. }
+    )
 }
 
 /// Something was moved or named otherwise within the accuracy of the file, or
