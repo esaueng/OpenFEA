@@ -8,6 +8,7 @@ import { coreMeshStatisticsForStudy } from "@openfea/core-adapter";
 import { meshNodeBudget } from "@openfea/mesh-intake/meshSizing";
 import { cancelRun, createProject, generateMesh, getResults, importLocalProject, loadSampleProject, runSimulation, subscribeToRun, uploadModel, withDerivedSafetyFactorSurfaceField, withFieldRunIds } from "./api";
 import { UNCHECKED_PART_NOTE } from "../repairDoubts";
+import { bracketDemoProject } from "@openfea/samples";
 
 const TestFile = globalThis.File ?? class extends Blob {
   name: string;
@@ -412,6 +413,16 @@ describe("api", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ["without the mesher", () => vi.stubEnv("VITE_WASM_MESHING", "0"), "Parts cannot be meshed in this copy of OpenFEA. Use one that has the mesher."],
+    ["in a browser without workers", () => vi.stubGlobal("Worker", undefined), "This browser cannot mesh parts. Update it, or use another one."]
+  ])("says that it cannot mesh a STEP part %s, and not that another file would help", async (_, arrange, message) => {
+    arrange();
+    const uploaded = await uploadModel(bracketDemoProject.id, new File(["ISO-10303-21;"], "part.step"), bracketDemoProject);
+    const study = uploaded.project.studies[0]!;
+    await expect(generateMesh(study.id, "medium", study, uploaded.displayModel)).rejects.toThrow(message);
+  });
+
   test("meshes a block at the typed element size and says when it had to be coarser", async () => {
     const sample = await loadSampleProject("cantilever");
     const study = sample.project.studies[0]!;
@@ -508,6 +519,7 @@ describe("api", () => {
   });
 
   test("refuses estimate fallback for production STEP meshing without opt-in", async () => {
+    vi.stubGlobal("Worker", class {});
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("NetworkError when attempting to fetch resource."); }));
     await expect(generateMesh("study-1", "coarse", study)).rejects.toThrow(/^This part cannot be meshed here/);
   });

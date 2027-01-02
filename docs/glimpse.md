@@ -82,7 +82,7 @@ unaffected.
 
 The downloaded report also counts who made each mesh, as `{event: "mesh_maker",
 bucket}`. The code is `openfea`. A mesh that was refused is not counted. Gmsh made
-some of the meshes until 2027-01-01, and reports from before can have one of
+some of the meshes until January 2027, and reports from before can have one of
 these codes, which stay on the list so that such a report still opens:
 
 | Code | Why Gmsh made the mesh |

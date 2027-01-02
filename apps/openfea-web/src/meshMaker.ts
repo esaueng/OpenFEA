@@ -2,7 +2,7 @@
 import type { Study } from "@openfea/schema";
 import type { MesherName, MeshWorkerResults } from "./workers/meshProtocol";
 
-/** Gmsh meshed for the app until 2027, and a project can hold such a mesh. */
+/** Gmsh meshed for the app until January 2027, and a project can hold such a mesh. */
 const MESHER_SOURCES: Record<MesherName, string> = { openfea: "wasm_openfea", gmsh: "wasm_gmsh" };
 
 export const meshSourceOf = (mesher: MesherName) => MESHER_SOURCES[mesher];

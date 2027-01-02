@@ -1,7 +1,9 @@
 # Licensing: gmsh-wasm and the OpenFEA web bundle
 
-Status since 2027-01-01: the web application no longer contains Gmsh. This page
-says what that changes, and keeps what applies to the builds that did contain it.
+Status since January 2027, with
+[pull request #300](https://github.com/esaueng/OpenFEA/pull/300): the web
+application no longer contains Gmsh. This page says what that changes, and keeps
+what applies to the builds that did contain it.
 
 ## Now
 
@@ -28,13 +30,14 @@ it to compare with.
 
 ## Builds that contained Gmsh
 
-Decision of 2026-07-06 (owner decision: stay open source). From then until the
-end of 2026 every default build of the web application shipped gmsh-wasm to the
-browser. That is distribution of the Gmsh and OCCT object code and of the JS glue
-that links against it. So the combined bundle, the application together with
-gmsh-wasm, was distributed under **GPLv3-compatible terms**: Apache-2.0 is
-GPLv3-compatible, and the "GPL-2.0-or-later" grant of Gmsh lets the combination be
-conveyed under GPLv3. These terms still apply to those builds.
+Decision of 2026-07-06 (owner decision: stay open source). From then until pull
+request #300 in January 2027 every default build of the web application shipped
+gmsh-wasm to the browser. That is distribution of the Gmsh and OCCT object code
+and of the JS glue that links against it. So the combined bundle, the
+application together with gmsh-wasm, was distributed under **GPLv3-compatible
+terms**: Apache-2.0 is GPLv3-compatible, and the "GPL-2.0-or-later" grant of
+Gmsh lets the combination be conveyed under GPLv3. These terms still apply to
+those builds.
 
 Until mid-2026 Gmsh ran only on a server, as a separate executable started as a
 subprocess. It was never conveyed to users then.

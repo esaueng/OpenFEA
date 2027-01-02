@@ -23,8 +23,8 @@ workerScope.addEventListener("message", (event) => {
 });
 
 async function loadCadReader(): Promise<CadReader> {
-  const [{ createCadReader }, { cadWasmBinary }] = await Promise.all([loadModule(() => import("@openfea/cad")), loadModule(() => import("./cadWasmBinary"))]);
-  return createCadReader(await cadWasmBinary());
+  const [{ createCadReader }, { cadProgram }] = await Promise.all([loadModule(() => import("@openfea/cad")), loadModule(() => import("./cadWasmBinary"))]);
+  return createCadReader(await cadProgram());
 }
 
 async function handleRequest(request: MeshWorkerRequest): Promise<void> {

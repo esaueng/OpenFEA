@@ -1,4 +1,4 @@
-// The mesh of a STEP part by Gmsh, as the app made it until 2027. It is the
+// The mesh of a STEP part by Gmsh, as the app made it until January 2027. It is the
 // reference that the mesher of the app is held against, and nothing that ships
 // may import it.
 import * as intake from "@openfea/mesh-intake";

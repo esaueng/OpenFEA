@@ -13,6 +13,6 @@ self.onmessage = async (event: MessageEvent<{ id: ValidationBenchmarkId }>) => {
 };
 
 async function loadCadReader(): Promise<CadReader> {
-  const [{ createCadReader }, { cadWasmBinary }] = await Promise.all([loadModule(() => import("@openfea/cad")), loadModule(() => import("./cadWasmBinary"))]);
-  return createCadReader(await cadWasmBinary());
+  const [{ createCadReader }, { cadProgram }] = await Promise.all([loadModule(() => import("@openfea/cad")), loadModule(() => import("./cadWasmBinary"))]);
+  return createCadReader(await cadProgram());
 }

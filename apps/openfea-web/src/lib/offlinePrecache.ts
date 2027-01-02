@@ -48,7 +48,7 @@ export const DONT_CACHE_BUST_URLS = /^assets\//;
  */
 export const MAX_PRECACHE_FILE_BYTES = 25 * 1024 * 1024;
 
-/** Gmsh made the meshes until 2027. It is a tool of the tests now, and none of it may ship. */
+/** Gmsh made the meshes until January 2027. It is a tool of the tests now, and none of it may ship. */
 const GMSH_FILE_PATTERN = /gmsh/i;
 const COMPRESSED_WASM_PATTERN = /\.wasm\.gz$/;
 

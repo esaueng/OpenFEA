@@ -4,7 +4,7 @@
 // 1. Dist audit — parse the Workbox precache manifest out of dist/sw.js and
 //    assert it covers every JS/CSS chunk, the app shell, and the wasm assets
 //    (openfea-cad-<hash>.wasm.gz + occt wasm), and that no file of Gmsh is in
-//    the build. It meshed for the app until 2027.
+//    the build. It meshed for the app until January 2027.
 // 2. Browser proof — spawn `vite preview` + headless Chrome, load the app
 //    once online, wait for the service worker to activate (= full precache,
 //    wasm included) and for the footer to say "Works offline". The cache holds

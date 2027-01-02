@@ -42,8 +42,8 @@ not change the license of OpenFEA source code.
 
 The OpenFEA web application does not contain the components of this section. The
 tests run them as a reference to compare with, and they are installed from the
-npm registry for development only. Builds of the web application until the end of
-2026 did contain them; [`docs/licensing-gmsh-wasm.md`](docs/licensing-gmsh-wasm.md)
+npm registry for development only. Builds of the web application until January
+2027 did contain them; [`docs/licensing-gmsh-wasm.md`](docs/licensing-gmsh-wasm.md)
 has the terms and the sources for those.
 
 ### Gmsh

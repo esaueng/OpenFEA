@@ -484,6 +484,8 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
   }
   if (!options.allowEstimateFallback && !currentStudy) throw new Error("Open a study first, then generate the mesh.");
   if (!options.allowEstimateFallback) {
+    if (import.meta.env.VITE_WASM_MESHING === "0") throw new Error("Parts cannot be meshed in this copy of OpenFEA. Use one that has the mesher.");
+    if (typeof Worker === "undefined") throw new Error("This browser cannot mesh parts. Update it, or use another one.");
     throw new Error("This part cannot be meshed here. Upload it as a STEP file.");
   }
   const localFallback = () => {
