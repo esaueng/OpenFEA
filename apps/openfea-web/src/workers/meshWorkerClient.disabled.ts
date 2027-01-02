@@ -2,9 +2,7 @@
 // VITE_WASM_MESHING is off. Rollup resolves and transforms dynamically
 // imported modules before tree-shaking, so merely dead-branching the
 // import("./meshWorkerClient") call sites still makes meshWorker an entry of
-// the build — which emits it plus the ~44 MB gmsh-core.wasm asset into dist.
-// Redirecting the module here keeps flag-off builds free of those assets
-// (Cloudflare caps static assets at 25 MiB).
+// the build. Redirecting the module here keeps flag-off builds free of it.
 //
 // Keep the exported surface in sync with meshWorkerClient.ts.
 import type {

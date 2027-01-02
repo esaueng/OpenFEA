@@ -140,7 +140,6 @@ async function runStepProof(): Promise<StepProofResult> {
         stepContent,
         elementOrder: 2,
         units: "mm",
-        meshSizeMm: 6,
         attribution: stepAttributionForRegistry(registry),
         ownMesher: { sizeMm: 6, minSizeMm: 1.2, maxNodes: 100_000 }
       },

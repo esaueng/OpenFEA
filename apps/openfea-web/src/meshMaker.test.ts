@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Study } from "@openfea/schema";
-import { hasCountedMesh, mesherOf, refusalOf, stretchingNotes, wasStopped, whyNotOurMesher } from "./meshMaker";
-
-it("is only against parts that are not in millimetres", () => {
-  expect(whyNotOurMesher("mm")).toBeNull();
-  expect(whyNotOurMesher("m")?.code).toBe("units");
-});
+import { hasCountedMesh, mesherOf, stretchingNotes } from "./meshMaker";
 
 it("knows a mesh from an estimate, whichever mesher made it", () => {
   const sources = ["wasm_openfea", "wasm_gmsh", "core_solver", "preset_estimate", undefined];
@@ -13,17 +8,13 @@ it("knows a mesh from an estimate, whichever mesher made it", () => {
   expect(sources.map((source) => hasCountedMesh({ source }))).toEqual([true, true, true, false, false]);
 });
 
-it("tells a stop by the user from one for time", () => {
-  const stopped = (code?: string) => Object.assign(new Error("Stopped."), { name: "AbortError", code });
-  expect(wasStopped(stopped())).toBe(true);
-  expect(wasStopped(stopped("timeout"))).toBe(false);
-  expect(refusalOf(stopped("timeout"))).toEqual({ code: "timeout", message: "ours gave none: Stopped" });
-  expect(refusalOf(undefined)).toEqual({ code: "stopped", message: "ours gave none: no reason given" });
-});
-
 describe("stretchingNotes", () => {
   const long = { factor: 4, across: 1, twist: 0.02, walls: 0.02, panel: 0, neededNodes: null, maxNodes: 166_666 };
   const notes = (change: Partial<typeof long>, type = "static_stress") => stretchingNotes({ ...long, ...change }, { type: type as Study["type"] }, 5);
+
+  it("leaves out the nodes where another note has them", () => {
+    expect(stretchingNotes(long, { type: "static_stress" }, undefined)).toEqual(["The elements are up to 4 times longer along the straight pieces of the part. The stress around a load or support in the middle of such a piece is less exact."]);
+  });
 
   it("names what comes out too stiff only from 5% on", () => {
     expect(notes({})).toEqual(["A mesh at 5 mm would need more than the 166,666 nodes that can be solved here, so the elements are up to 4 times longer along the straight pieces of the part. The stress around a load or support in the middle of such a piece is less exact."]);

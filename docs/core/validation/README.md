@@ -41,7 +41,7 @@ Core emits a `stress-visualization` diagnostic with the engineering max in MPa, 
 The consuming app adapter should use these paths:
 
 - Use `actualCoreMesh` directly when present.
-- Convert browser-Gmsh, uploaded mesh, or procedural fixture output with `volumeMeshToModelJson`.
+- Convert the browser mesher's, uploaded mesh, or procedural fixture output with `volumeMeshToModelJson`.
 - Use structured block meshes only for simple one-body rectangular cantilever/block/beam display models.
 - Reject complex geometry without an actual mesh and run local mesh generation before solving.
 
@@ -69,6 +69,6 @@ The browser meshing worker accepts `study`, `displayModel`, solver/result settin
 
 `geometry.kind` may be `sample_procedural`, `uploaded_cad`, `uploaded_mesh`, or `structured_block`. Bracket sample geometry maps `FS1` to `fixed_support` and `L1` to `load_surface`. If a complex model has neither a saved volume mesh nor a local meshable geometry source, preflight fails before solve.
 
-Gmsh runs through WebAssembly in the browser meshing worker. The resulting Core model is transferred to the dedicated browser solve worker, which routes product solves to sparse static, MDOF dynamic, modal, or steady thermal execution. If local meshing is unavailable or fails, the run returns an explicit error and does not call a network solver, use a local estimate, or substitute a display-bounds proxy.
+Our own mesher runs through WebAssembly in the browser meshing worker. The resulting Core model is transferred to the dedicated browser solve worker, which routes product solves to sparse static, MDOF dynamic, modal, or steady thermal execution. If local meshing is unavailable or fails, the run returns an explicit error and does not call a network solver, use a local estimate, or substitute a display-bounds proxy.
 
 For production result rendering, downstream viewers must render `result.surfaceMesh.nodes` and `result.surfaceMesh.triangles` directly when a field such as `stress-surface` has a matching `surfaceMeshRef`. Contours come directly from `stress-surface.values` in the same surface-node order: the values are interpolated across each facet and the color is looked up per pixel, so every color shown is one on the legend. Production Core rendering must reject missing solver surface meshes or misaligned field values instead of inventing replacement samples.

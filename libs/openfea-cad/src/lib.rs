@@ -10,7 +10,7 @@ mod ffi;
 
 use contents::Contents;
 use remus_io::limits::ImportLimits;
-use remus_io::step::read_step_structure_with_limits;
+use remus_io::step::{read_step_structure_with_limits, StepImportDiagnostic};
 use remus_math::vec::Point3;
 use remus_operations::measure::solid_bounding_box;
 use remus_operations::tessellate::{
@@ -105,6 +105,17 @@ fn refusal(code: &'static str, message: impl ToString) -> Refusal {
 /// Refuses a file that Remus cannot read, that holds bodies which are not
 /// solids, or whose triangles do not close around each solid.
 pub fn read_step(bytes: &[u8], fineness: Fineness, limits: Limits) -> Result<Vec<Body>, Refusal> {
+    read_bodies(bytes, fineness, limits, false)
+}
+
+/// As [`read_step`]. With `inside_out` a solid whose faces all point inwards is
+/// read too, as the file states it. That is only for looking whether it closes.
+fn read_bodies(
+    bytes: &[u8],
+    fineness: Fineness,
+    limits: Limits,
+    inside_out: bool,
+) -> Result<Vec<Body>, Refusal> {
     let text = decode(bytes);
     let contents = Contents::of(&text);
     contents.check()?;
@@ -163,8 +174,15 @@ pub fn read_step(bytes: &[u8], fineness: Fineness, limits: Limits) -> Result<Vec
                 format!("over {faces} faces or {triangles} triangles"),
             ));
         }
-        check_closed(&mesh, &face_offsets)
-            .map_err(|what| refusal("not-closed", format!("body {}: {what}", index + 1)))?;
+        check_closed(&mesh, &face_offsets).map_err(|what| {
+            // The edges of the faces meet, and the faces do not look the same way.
+            let code = if has_inward_faces(&read.diagnostics) {
+                "mixed-sides"
+            } else {
+                "not-closed"
+            };
+            refusal(code, format!("body {}: {what}", index + 1))
+        })?;
         let surfaces = solid_faces(&topology, solid)
             .and_then(|faces| {
                 faces
@@ -178,6 +196,11 @@ pub fn read_step(bytes: &[u8], fineness: Fineness, limits: Limits) -> Result<Vec
             .map_err(|error| refusal("unmeasurable", error))?
             .into_iter();
         let outside = shells.next().unwrap_or_default();
+        let volume = |faces: Range<usize>| signed_volume(&mesh, &face_offsets, faces);
+        // All of it, its hollows too. Anything else is a fault of another kind.
+        let is_inside_out =
+            volume(outside.clone()) < 0.0 && shells.clone().all(|hollow| volume(hollow) > 0.0);
+        let outwards = if is_inside_out { -1.0 } else { 1.0 };
         let joined = |shell: Range<usize>| {
             if contents.has_balls() && is_whole_ball(&mesh, &face_offsets, &surfaces, &shell) {
                 vec![shell.collect()]
@@ -187,7 +210,7 @@ pub fn read_step(bytes: &[u8], fineness: Fineness, limits: Limits) -> Result<Vec
         };
         let mut hollows = Vec::new();
         for hollow in shells {
-            if signed_volume(&mesh, &face_offsets, hollow.clone()) >= 0.0 {
+            if outwards * volume(hollow.clone()) >= 0.0 {
                 return Err(refusal(
                     "unsupported",
                     format!("a hollow of body {} is not turned inwards", index + 1),
@@ -198,7 +221,8 @@ pub fn read_step(bytes: &[u8], fineness: Fineness, limits: Limits) -> Result<Vec
         let outside = joined(outside);
         let mut pieces = pieces(&mesh, &face_offsets, &outside);
         let inwards = |piece: &Vec<Vec<usize>>| {
-            signed_volume(&mesh, &face_offsets, piece.iter().flatten().copied()) <= 0.0
+            let faces = piece.iter().flatten().copied();
+            outwards * signed_volume(&mesh, &face_offsets, faces) <= 0.0
         };
         if pieces.iter().any(inwards) {
             return Err(if pieces.len() > 1 {
@@ -207,11 +231,14 @@ pub fn read_step(bytes: &[u8], fineness: Fineness, limits: Limits) -> Result<Vec
                     format!("body {} has a hollow in its outer shell", index + 1),
                 )
             } else {
-                refusal(
-                    "not-closed",
-                    format!("body {}: the surface points inwards", index + 1),
-                )
+                refusal("not-closed", format!("body {} encloses nothing", index + 1))
             });
+        }
+        if is_inside_out && !inside_out {
+            return Err(refusal(
+                "inside-out",
+                format!("the faces of body {} point inwards", index + 1),
+            ));
         }
         if pieces.len() > 1 && pieces.iter().filter(|piece| piece.len() == 1).count() > 1 {
             // OpenCASCADE gives these in an order that follows no rule we found.
@@ -261,6 +288,13 @@ pub fn read_step(bytes: &[u8], fineness: Fineness, limits: Limits) -> Result<Vec
         };
     }
     Ok(bodies)
+}
+
+/// Remus found faces that point into the material of a solid.
+fn has_inward_faces(noticed: &[StepImportDiagnostic]) -> bool {
+    noticed
+        .iter()
+        .any(|notice| matches!(notice, StepImportDiagnostic::FaceNormalsInward { .. }))
 }
 
 /// STEP text is ASCII with escapes. Old exporters still write Latin-1 names,

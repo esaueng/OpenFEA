@@ -1,11 +1,8 @@
-// Which mesher makes the mesh of a study, and what the mesh of ours needs said.
-// docs/architecture/mesher.md lists what still goes to Gmsh.
-import type { MeshMaker, Study } from "@openfea/schema";
+// Who made the mesh of a study, and what the mesh of our mesher needs said.
+import type { Study } from "@openfea/schema";
 import type { MesherName, MeshWorkerResults } from "./workers/meshProtocol";
 
-/** Why Gmsh made a mesh: a fixed word, and the end of a sentence that starts with "because". */
-export type GmshReason = NonNullable<MeshMaker["reason"]>;
-
+/** Gmsh meshed for the app until January 2027, and a project can hold such a mesh. */
 const MESHER_SOURCES: Record<MesherName, string> = { openfea: "wasm_openfea", gmsh: "wasm_gmsh" };
 
 export const meshSourceOf = (mesher: MesherName) => MESHER_SOURCES[mesher];
@@ -20,26 +17,6 @@ export function hasCountedMesh(summary: { source?: string } | undefined): boolea
   return summary?.source === "core_solver" || mesherOf(summary) !== undefined;
 }
 
-/** What our mesher can not do yet for this part. Null when it is worth asking. Projects can hold older reasons: `several-bodies`, `connections` and `local-sizes`. */
-export function whyNotOurMesher(units: "mm" | "m"): GmshReason | null {
-  if (units !== "mm") return { code: "units", message: "the part is not in millimetres" };
-  return null;
-}
-
-/** What our mesher said when it gave no mesh. The words are its own, and go to the log. */
-export function refusalOf(error: unknown): GmshReason {
-  const { name, message, code } = Object(error) as { name?: string; message?: string; code?: unknown };
-  // Its message has advice for a mesh that nobody gets, and Gmsh makes one.
-  if (name === "MeshQualityError") return { code: "flat-elements", message: "the worst element of ours is almost flat" };
-  return { code: typeof code === "string" ? code : "stopped", message: `ours gave none: ${(message || "no reason given").replace(/\.$/, "").slice(0, 1_000)}` };
-}
-
-/** Whether somebody stopped the mesher. When its time ran out, Gmsh may still do it. */
-export function wasStopped(error: unknown): boolean {
-  const { name, code } = Object(error) as { name?: string; code?: unknown };
-  return name === "AbortError" && code !== "timeout";
-}
-
 /** From here on the documents say that a result is wrong and not only a little stiff. */
 const TOO_STIFF = 0.05;
 /** The one bar measured below it buckled at the right load. */
@@ -47,13 +24,14 @@ const PANEL_IS_RIGHT_BELOW = 0.1;
 
 type Stretching = NonNullable<MeshWorkerResults["meshStepFile"]["stretching"]>;
 
-/** What longer elements along the straight pieces of a part do to the results of this study. */
-export function stretchingNotes({ factor, twist, walls, panel, neededNodes, maxNodes }: Stretching, study: Pick<Study, "type">, sizeMm: number): string[] {
+/** What longer elements along the straight pieces of a part do to the results of this study. Without a size the reason for them is said elsewhere. */
+export function stretchingNotes({ factor, twist, walls, panel, neededNodes, maxNodes }: Stretching, study: Pick<Study, "type">, sizeMm?: number): string[] {
   const count = (nodes: number) => nodes.toLocaleString("en-US");
   const percent = (share: number) => `${Math.round(100 * share)}%`;
-  const notes = [
-    `A mesh at ${Number(sizeMm.toPrecision(3))} mm would need ${neededNodes ? `about ${count(neededNodes)} nodes, more than the ${count(maxNodes)}` : `more than the ${count(maxNodes)} nodes`} that can be solved here, `
-      + `so the elements are up to ${Number(factor.toPrecision(2))} times longer along the straight pieces of the part.`
+  const longer = `are up to ${Number(factor.toPrecision(2))} times longer along the straight pieces of the part.`;
+  const notes = [sizeMm === undefined
+    ? `The elements ${longer}`
+    : `A mesh at ${Number(sizeMm.toPrecision(3))} mm would need ${neededNodes ? `about ${count(neededNodes)} nodes, more than the ${count(maxNodes)}` : `more than the ${count(maxNodes)} nodes`} that can be solved here, so the elements ${longer}`
   ];
   // Heat flows through long elements as through short ones.
   if (study.type === "steady_state_thermal") return notes;

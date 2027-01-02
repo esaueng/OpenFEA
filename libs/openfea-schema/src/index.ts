@@ -509,7 +509,9 @@ export const MeshSettingsSchema = z.object({
         .object({
           meshConnectivity: z
             .object({
-              connectedComponents: z.number().int().positive().optional()
+              connectedComponents: z.number().int().positive().optional(),
+              // Bodies that were joined into one before the mesh, because they overlap. They are counted from zero.
+              joinedBodies: z.array(z.array(z.number().int().nonnegative())).optional()
             })
             .optional(),
           actualCoreModel: z.unknown().optional(),

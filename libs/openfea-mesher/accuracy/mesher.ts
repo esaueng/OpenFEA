@@ -21,7 +21,7 @@ export function meshStep(content: Uint8Array, sizes: MeshSizes, bodies?: BodySel
 }
 
 /** Without a node limit the mesh has the size asked for, or there is none. */
-export function ofThatSize(mesh: SolidMesh, { size }: MeshSizes): BodyMesh {
+function ofThatSize(mesh: SolidMesh, { size }: MeshSizes): BodyMesh {
   if (mesh.coarsening || mesh.stretching) throw new Error(`The mesher changed the size of the elements at size ${size}.`);
   const unused = mesh.faceSizes.filter((made) => made.unused);
   if (unused.length) throw new Error(`The mesher did not apply ${JSON.stringify(unused)}.`);

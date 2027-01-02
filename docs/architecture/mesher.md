@@ -1,10 +1,10 @@
-# Mesher: our own beside Gmsh
+# Mesher
 
-Date: 2026-12-27, last measured 2026-12-31. Status: the app asks it first for every STEP file in millimetres, with one body or several, with connections and with finer elements at chosen faces, and for the bracket sample. Gmsh makes the meshes that it refuses. The app uses it for several bodies since 2027-01-01.
+Date: 2026-12-27, last measured 2026-12-31. Status: it makes every mesh of a STEP part and of the bracket sample in the app, with one body or several, with connections and with finer elements at chosen faces. Gmsh left the app in January 2027. The tests still compare with it.
 
 ## Decision
 
-OpenFEA is to run without OpenCASCADE and Gmsh ([STEP reader](step-reader.md) has the order of steps). This is the replacement for the mesher in Gmsh.
+OpenFEA is to run without OpenCASCADE and Gmsh ([STEP reader](step-reader.md) has the order of steps). This replaced the mesher in Gmsh.
 
 - **It lives here and not in the geometry kernel.** A kernel makes triangles to look at. What an analysis needs from a mesh is another matter, and the kernel may be replaced. The mesher therefore asks for a part through a few traits (`crates/mesher/src/part.rs`): faces and edges with stable numbers, the nearest point on a face with its normal and curvature, a point between two others along a spline, points on an edge, and a closed triangulation. Only `remus.rs` beside it names Remus. The crate that fills the inside knows no kernel at all.
 - **No code of another mesher was read or used.** Every method comes from a published paper named in the module that uses it.
@@ -40,7 +40,7 @@ Work is limited by counts and not by a clock, so the same file is refused on eve
 
 ## Accuracy
 
-These are the meshes of the WebAssembly build, for the parts of this repository and the test files of Remus, at sizes 12 and 5 mm. Gmsh stands for what the app does today, with the same size and 12 elements around a circle.
+These are the meshes of the WebAssembly build, for the parts of this repository and the test files of Remus, at sizes 12 and 5 mm. Gmsh stands for what the app did before, with the same size and 12 elements around a circle.
 
 The solutions were computed on meshes of a native build that gives the same bytes. It needs the target `x86_64-unknown-linux-musl`, whose sine and cosine are those of WebAssembly, and the functions `hypot`, `cbrt`, `exp`, `log` and `pow` of Rust's own `libm` in place of those of musl. The nodes and elements of all 144 meshes are then the same. In two of them the face numbers differ, because the call for the browser gives both halves of a ball one number, as the STEP reader does.
 
@@ -75,7 +75,7 @@ The feature `mesher` of `openfea-cad` adds four calls. All take a size and optio
 
 `cad_mesh_step_with` and `cad_mesh_arena_with` do the same and take the options as a JSON document in place of single numbers: `{"size": 6, "minSize": 1.2, "elementsPerCircle": 12, "maxNodes": 100000, "faceSizes": [{"face": 5, "size": 1.5}]}`. Only `size` is needed, and a name that is not known is refused. A file with several bodies needs `bodies` too (see [Several bodies](#several-bodies)). The document comes from `cad_alloc` like the file, and both are given back by the call. The two older calls give the same bytes as before.
 
-The head of the answer has `minSicn`, the lowest SICN of the curved elements. The committed `cad.wasm` is built with the feature, which made it grow from 3.11 MB to 5.06 MB, and from 1.12 MB to 1.81 MB compressed. With the [check](#checking-and-repairing) and Remus compiled for a small file it has 5.28 MB, 1.82 MB compressed. It meshes several bodies of a file apart or with the same nodes where they touch. What joins bodies is not in it, as the boolean operations of the kernel and the repair, which that build has too, would make it 10.39 MB, 3.55 MB compressed (see [Several bodies](#several-bodies)).
+The head of the answer has `minSicn`, the lowest SICN of the curved elements. The committed `cad.wasm` is built with the features `joining` and `repair`, which bring `mesher` and the [check](#checking-and-repairing) with them. It has 10.82 MB, 3.68 MB compressed. Without what joins bodies and closes gaps, both of which need the boolean operations of the kernel, it had 5.6 MB, 1.88 MB compressed.
 
 Times of one mesh in a worker of headless Chromium, in seconds, as processor time of the worker. The median of three runs, but one run for the three parts at the end, which had to be made coarser to fit the node limit of 166,666. Other work ran on the machine at the same time, for ours and for Gmsh alike. So they are higher than on a quiet machine, and only good for a comparison with each other.
 
@@ -101,9 +101,11 @@ An ordinary native build has another sine and cosine, whose last digit differs, 
 
 ## In the app
 
-`lib/wasmMeshing.ts` asks our mesher first, in the mesh worker (`workers/ownMesher.ts`). Only a part that is not in millimetres goes to Gmsh without asking (`whyNotOurMesher` in `meshMaker.ts`). If ours refuses the part, fails, or runs out of its three minutes, a second request goes to Gmsh, in a new worker with three minutes of its own. Only a stop by the user ends both. The mesh keeps who made it, and why it was Gmsh (`summary.mesher`). Meshes of older projects stay as they are, with their results, and can have the reasons `several-bodies`, `connections` and `local-sizes`, which no new mesh gets. The log says it, and so does the report, in the section about the mesh. `source` is `wasm_openfea` or `wasm_gmsh`.
+`lib/wasmMeshing.ts` asks our mesher in the mesh worker (`workers/ownMesher.ts`), and there is no other. Every reader gives a STEP file in millimetres, whatever unit it is written in, so a project in metres needs nothing else. If it refuses the part, fails, or runs out of its three minutes, there is no mesh, and the user is told why in a sentence that says what to do (`refusals.ts`). A refusal crosses the border of the worker with its name and its code, and its own words tell the place, such as the bodies that overlap. A program that breaks down has no words for a user, so it gets one sentence. The same holds for the check of an uploaded part and for the repair of its gaps, which have limits of 30 seconds and two minutes.
 
-**Which face is which.** Projects keep the faces of supports and loads by number, as OpenCASCADE counts them. Our mesher counts as Remus does. The worker reads the file with Remus as well and compares the faces with those of the project (`stepFacePlaces` in `@openfea/cad/agreement`). If they are the same in the same order, the numbers of the mesh are used. If not, each face of the project looks for the one of Remus in the same place, with the same size and area, over all bodies of the file. The faces of Remus are then put in that order and compared again with `stepReaderDifference` ([STEP reader](step-reader.md#how-the-switch-works)). If a face finds none, or the faces of one body are on two, or one still differs, the mesh is not used. So two bodies that touch are told apart by the whole of their faces, where a vote by place could take the wrong side of the wall. `workers/ownMesher.test.ts` checks this on every STEP file of the repository, with the area and the centre of each face and with the vote by place, and on files whose faces are counted in another order.
+The mesh keeps who made it (`summary.mesher`), and `source` is `wasm_openfea`. Meshes by Gmsh in older projects have `wasm_gmsh` and a reason why ours had not made them. They open with their results as before, and the report names Gmsh and the reason. The name of a stored mesh, `wasm-gmsh-mesh.json`, is the same for both, because results are compared with it.
+
+**Which face is which.** Projects keep the faces of supports and loads by number, as OpenCASCADE counts them. Our mesher counts as Remus does. The worker reads the file with Remus as well and compares the faces with those of the project (`stepFacePlaces` in `@openfea/cad/agreement`). If they are the same in the same order, the numbers of the mesh are used. If not, each face of the project looks for the one of Remus in the same place, with the same size and area, over all bodies of the file. The faces of Remus are then put in that order and compared again with `stepReaderDifference` ([STEP reader](step-reader.md#how-the-switch-works)). If a face finds none, or the faces of one body are on two, or one still differs, the mesh is not used. So two bodies that touch are told apart by the whole of their faces, where a vote by place, which the meshes of Gmsh needed, could take the wrong side of the wall. `workers/ownMesher.test.ts` checks this on every STEP file of the repository, with the area and the centre of each face and with the vote by place, and on files whose faces are counted in another order.
 
 **What is asked for** follows the presets, which were chosen with Gmsh. At their sizes ours was too stiff on thin parts ([why](#both-meshers-in-the-app)), so `meshSizingForPart` gives ours a smaller size:
 
@@ -114,19 +116,21 @@ An ordinary native build has another sine and cosine, whose last digit differs, 
 | Fine | 1 | 2.1 | 1.5 | 150,000 | |
 | Ultra | 1 | 2.5 | 2 | 250,000 | |
 
-Where a part would need more unknowns than that, the size is what they allow, but never larger than the one for Gmsh. The smallest size stays a fifth of the one for Gmsh, and the elements around a circle and the node limit of the solver stay too. A size that the user typed is used as it is, up to a tenth of the longest diagonal of the part, which is also the most that Gmsh makes. The field in the Mesh panel and the request take that limit from the same function (`largestMeshSize`). A project that holds a larger size gets the largest one, and `actualMeshSizeMm` says so. If Gmsh has to make the mesh after all, it is asked for its own size. The Mesh panel shows the size of the mesher that is asked first, and once there is a mesh, the size of the one that made it. Both the panel and the request plan with `planStepMesh`, which also decides who is asked. Linear elements keep the corners of the quadratic ones. Four times as many nodes are allowed for those, because a mesh with ten nodes per element has at least about four times as many as it has corners.
+Where a part would need more unknowns than that, the size is what they allow, but never larger than the one for Gmsh. The smallest size stays a fifth of the one for Gmsh, and the elements around a circle and the node limit of the solver stay too. A size that the user typed is used as it is, up to a tenth of the longest diagonal of the part, which was also the most that Gmsh made. The field in the Mesh panel and the request take that limit from the same function (`largestMeshSize`). A project that holds a larger size gets the largest one, and `actualMeshSizeMm` says so. The Mesh panel shows the size that the mesher is asked for, and once there is a mesh, the size of that one, also where Gmsh made it. Both the panel and the request plan with `planStepMesh`. Linear elements keep the corners of the quadratic ones. Four times as many nodes are allowed for those, because a mesh with ten nodes per element has at least about four times as many as it has corners.
 
-**What the user is told.** The note about thin walls comes when our elements are at least 0.95 times as long as the wall is thick, and with Gmsh from twice the thickness on. Longer elements are named with their factor. From 5% on, `twist` and `walls` are named with what they do to the result, and `panel` in a buckling study. Coarser elements and edges that stay straight have the notes they have for Gmsh.
+**When no size fits.** The search for larger elements ends after so much work, and a static study may have twice the nodes of a modal one, so each try costs twice as much and there are fewer. If the mesher refuses with `too-large`, the app asks it again with a coarser plan (`COARSER_TRIES` in `lib/wasmMeshing.ts`): at most the medium preset with 0.8 of the nodes, then the coarse one with half of them, each with three minutes. If that fails too, the user is told what was wrong with the mesh that was asked for. The mesh says that it is coarser than the preset. A strut of 41 x 21 x 2.5 x 1,500 mm with 14 slots has its mesh from the first of these at each preset.
+
+**What the user is told.** The note about thin walls comes when our elements are at least 0.95 times as long as the wall is thick. Longer elements are named with their factor. From 5% on, `twist` and `walls` are named with what they do to the result, and `panel` in a buckling study. Coarser elements and edges that stay straight have a note each.
 
 **Results and their mesh.** A result goes out of date when the part gets another mesh, also at the same settings: who made it and its numbers of nodes and elements count in the comparison (`runInputsSignature`). So the figures of a mesh in a report or an export are always those of the mesh that was solved. A project with results on a mesh by Gmsh opens with these results current. They go out of date when the user has the part meshed again.
 
 ### Several bodies and connections in the app
 
-`stepOwnBodies` in `stepStructuralBodies.ts` says what ours does with the bodies of a file. It is what the path of Gmsh does in each case:
+`stepOwnBodies` in `stepStructuralBodies.ts` says what ours does with the bodies of a file. It is what Gmsh did in each case, but for bodies that overlap:
 
 | The study has | Our mesher | Gmsh |
 | --- | --- | --- |
-| No connection | `share: true`: all bodies that touch are one piece | Joins all bodies that touch or overlap, up to 32 |
+| No connection | `share: true`: all bodies that touch are one piece. With `fuse: "overlapping"` those that overlap are joined | Joins all bodies that touch or overlap, up to 32 |
 | No connection, and materials for each body | The same. Each element has the name of its body | Cuts the bodies at their common walls, with the same nodes there |
 | A tie or a contact | Every body has nodes of its own, also where others touch | The same |
 | Fused pairs, with or without ties and contacts beside them | `share: [[0, 1], ...]`: each group is one piece, every other body is on its own | Joins each group, and nothing else |
@@ -136,8 +140,10 @@ Where a part would need more unknowns than that, the size is what they allow, bu
 - **A tie does not share nodes.** It joins the two faces that were picked, and they need not be the whole wall, nor the only one. The solver ties or presses facets of both, so both need them. With shared nodes these facets would be gone, and a contact would be a tie without a word.
 - **Groups, not pairs.** A union joins everything that touches within its group, so the mesher does too. A group that does not hold together is refused: a body of it would be loose.
 - **Bodies that nothing holds** stop the run, as before: the mesh counts its pieces.
+- **Bodies that touch only along a line or at a point** are not connected there. The mesh says which and where, as a warning, if something else holds them together. If nothing does, and the study has no connection, there is no mesh: the message names the place and the bodies of each piece. A tie or a contact holds a roller or a ball there. It can not hold blocks of which only edges or corners meet, because the solver looks for faces that face each other. This is so as well where each piece has a support of its own, as it was for bodies that are apart. Gmsh joins such bodies with a row of common nodes, which is a hinge that the part does not have.
+- **Bodies that overlap** are joined, and the user is told which, where, and to check the shape. Where that fails there is no mesh. Different materials are not mixed: nothing says what the place is made of where two bodies are, so that is refused, and so is a run whose materials were changed after the mesh. Fused bodies that overlap are joined in the same way. Ties and contacts keep the bodies as they are, and so do fused pairs the bodies that are in none.
 
-`lib/severalBodies.test.ts` solves 28 studies on the meshes of ours and compares displacement, stress and reaction with fine meshes of Gmsh, and two more that ours refuses. Both meshers have the same size, 3 to 5 mm. Stress is the equivalent one at a point away from corners and walls. The reactions of the two agree within 0.001%:
+`lib/severalBodies.test.ts` solves 29 studies on the meshes of ours and compares displacement, stress and reaction with fine meshes of Gmsh, and has one more that ours gives no mesh for. `lib/bodiesThatMeet.test.ts` and `lib/bodiesThatOverlap.test.ts` have the bodies that touch along a line and those that overlap. Both meshers have the same size, 3 to 5 mm. Stress is the equivalent one at a point away from corners and walls. The reactions of the two agree within 0.001%:
 
 | Study | Displacement, ours to Gmsh | Stress | Nodes, Gmsh | Nodes, ours | Time, Gmsh, s | Time, ours, s |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -621,7 +627,7 @@ A wider set are 1,474 requests for 494 long parts: pipes, bars, angles, channels
 
 ## Sizes on faces
 
-Elements can be smaller at chosen faces: at a hole, in a fillet, where a load acts. Each of these faces has a size, and the rule is the one that the app uses with Gmsh and that its estimate of the nodes is made for (`localSizing.ts`). On the face the elements have that size, and from there it grows by 0.5 for each unit of distance until it is the general one. This holds on the surface and inside.
+Elements can be smaller at chosen faces: at a hole, in a fillet, where a load acts. Each of these faces has a size, and the rule is the one that the app used with Gmsh and that its estimate of the nodes is made for (`localSizing.ts`). On the face the elements have that size, and from there it grows by 0.5 for each unit of distance until it is the general one. This holds on the surface and inside.
 
 **Inside** each element is asked for the size in its middle too, not only at its corners. Those can all be on coarse walls far away while the size between them is small, as in a block with a narrow pocket. Its longest edge there is up to 1.8 times that size in four such blocks, where it was 2.1 times before. In an octahedron with edges 14 times as long as the size asked for inside, 99% of the elements stay below 2.5 times and the worst below 4 times. In a block with one size everywhere the worst is 2.45 times. An element may get longer than that only where a flat one beside it gets better by it.
 
@@ -639,7 +645,7 @@ Elements can be smaller at chosen faces: at a hole, in a fillet, where a load ac
 
 1. Elements get longer along straight pieces, where no size on a face is felt but for faces that run along the piece.
 2. They get larger across these pieces, up to 2.5 times, but not on the faces with a size of their own, and longer closer to the ends.
-3. All elements get larger by the same factor, those on the faces too. This is what the app does today with Gmsh, and what it tells the user. Bodies that share no nodes are made larger each by its own factor, and the app then names the range.
+3. All elements get larger by the same factor, those on the faces too, and the app tells the user. Bodies that share no nodes are made larger each by its own factor, and the app then names the range.
 
 A part without straight pieces starts with the third. So the sizes on faces are the last to give way, and never alone. The factor is `coarsening.factor`.
 
@@ -674,9 +680,9 @@ Without the option `bodies` a file with several bodies is refused, as before. Wi
 - `"bodies": {}` gives each body a mesh of its own, all in one answer.
 - `"only": [0, 2]` leaves out the others. The numbers are those that `read_step` gives the bodies, from 0.
 - `"share": true` gives bodies that touch the same nodes there ([below](#bodies-that-share-nodes)). `"share": [[0, 1], [2, 4]]` does so within each group, and all other bodies keep nodes of their own.
-- `"fuse": "touching"` joins all bodies that touch or overlap before they are meshed. `"fuse": [[0, 1], [2, 4]]` joins those of each group, which have to become one piece, and nothing else.
+- `"fuse": "touching"` joins all bodies that touch or overlap before they are meshed. `"fuse": [[0, 1], [2, 4]]` joins those of each group, which have to become one piece, and nothing else. `"fuse": "overlapping"`, only together with `share`, joins two bodies where they turn out to overlap, one pair after the other, and leaves those that touch to `share`. `joined` in the head says which and where.
 
-**Only a build with the feature `joining` can join.** The feature `mesher` alone is much smaller (see [In the browser](#in-the-browser)). It does all of the above but `fuse`, which it refuses with the code `no-joining` and "this build of the mesher can not join bodies, only mesh them apart". The Rust tests run on both in CI. The qualification list is checked with `joining`, the accuracy with the committed file, and the bar of two bodies below with a file that `build:joining` makes.
+**Only a build with the feature `joining` can join.** The committed file has it. The feature `mesher` alone is much smaller (see [In the browser](#in-the-browser)). It does all of the above but `fuse`, which it refuses with the code `no-joining` and "this build of the mesher can not join bodies, only mesh them apart". The Rust tests run on both in CI. The app asks for `fuse: "overlapping"` when a study has no connection.
 
 **What the answer has.** The arrays are those of a single body, for all bodies one after another. After them comes one more, with the lowest number of the bodies that each element is in. The tag of a boundary triangle is a place in `faces` of the head, and there are the faces of the file that the triangle is on, counted over all bodies in the order of the reader. If nothing is joined or left out, that is the same number. `hiddenFaces` are the faces of meshed bodies that have no triangle, because they are inside a joined body. `bodies` says for each mesh which bodies it is made of, how many nodes, elements and triangles it has, its lowest SICN, and what was done to keep the node limit. In TypeScript (`SolidMesh` of `@openfea/cad`) `faces` of the head is `sources`, and the last array is `tetBodies`.
 
@@ -699,7 +705,7 @@ If any of this does not hold there is no mesh. The areas of all faces and the vo
 - A size on a face counts in the mesh that this face is on. Of several for one face each body only gets the finest. It does not make a separate body beside it finer, except with `share`. On a face that is gone or left out it says `"not-meshed"`.
 - A joined body has no walls inside, so it has one material. Bodies of different materials need `share`.
 
-**A bar of two bodies.** `accuracy/joining/bodies.accuracy.ts` joins two bars of 60 and 40 mm into one of 100 x 20 x 20 mm and bends it as `validation-cantilever` is bent. With elements of 5.2 mm the end moves 0.32% less than in theory, on nearby meshes 0.29 to 0.37% and with elements 1.5 times smaller 0.22%. The bending stress at mid-span, 10 mm beside the seam, is within 0.05%. The bars of one piece in [Solver accuracy on these meshes](#solver-accuracy-on-these-meshes) are 0.6 to 0.7% off.
+**A bar of two bodies.** `accuracy/joined.accuracy.ts` joins two bars of 60 and 40 mm into one of 100 x 20 x 20 mm and bends it as `validation-cantilever` is bent. With elements of 5.2 mm the end moves 0.32% less than in theory, on nearby meshes 0.29 to 0.37% and with elements 1.5 times smaller 0.22%. The bending stress at mid-span, 10 mm beside the seam, is within 0.05%. The bars of one piece in [Solver accuracy on these meshes](#solver-accuracy-on-these-meshes) are 0.6 to 0.7% off.
 
 **Refusals.** If the bodies do not fit at the size asked for, a mesh of each with the largest elements there can be is made before the nodes are shared. A body that has too many nodes even then, or bodies whose sum times 0.65 is above the limit, end the call there. Of 53 bodies of the qualification list 47 had no mesh with fewer than 0.9 times the nodes of that one, and the lowest found has 0.65 times. So bodies at the very edge of what is possible could be refused although a mesh with elements as large as the part exists. Copies of a body are looked at once. A copy has the same edges around the same faces, equal in length and area, its corners in the same places to each other, and the same sizes on its faces. This shows nothing for a body whose mesh loses its shape with such elements, as a spring does.
 
@@ -761,10 +767,14 @@ Far from the origin numbers lose places. What they lose is taken as eight units 
 
 A triangle on the outside has the number of its face in the file. Where a wall covers only part of a face, the rest of that face keeps its number. A triangle on a wall stands for the faces of both bodies. `nodes` of a body counts all nodes of its elements, so those on a wall count for both, and `triangles` only those outside. A solver gets the triangles before the first wall as its surface. Those on the walls are inside.
 
+**Bodies that touch only along a line or at a point** share nothing there, and the mesh is made. `lines` in the head has the two bodies and a place for each. Common nodes would be a hinge. That neither body goes into the other is looked at with smaller and smaller triangles of both, as the distance is (`apart.rs`): no place of one may be further behind the faces of the other than what counts as touching. That is told to a tenth: what is deeper is always found, and from nine tenths of it on it can be. If that can not be told within a fixed amount of work, or if the faces lie on each other over more than a narrow strip, the bodies are refused as before. With both bodies behind such faces it is an overlap. The same body twice, or two with one whole face in common and both on the same side of it, are told by that face (`touch.rs`), before anything is meshed. So it does not matter how large the elements are, or that a third body has a wall with both there. For 400 random pairs of blocks on a grid what is told (overlap, wall, line or nothing) is what their corners say.
+
+**Round walls written as splines**, often in two halves, are the same surface if each lies on the other, seam or no seam (`on_two_splines` in `touch.rs`). Before, the pins of the test assemblies `as1` and `dm1` counted as touching only along lines, because their halves end elsewhere than those of the holes.
+
 **What is refused**, always with the two bodies and a place:
 
-- Bodies that overlap. They can be joined, in a build that can.
-- Bodies that touch only along a line or in a point, such as a roller on a plate. They would have single nodes in common there, and no wall.
+- Bodies that overlap, unless the call asks to join them with `fuse`.
+- Bodies of a group that hang together only along a line or at a point, such as a roller on a plate. See below.
 - Bodies in the gap between the two limits.
 - Bodies that are so far from the origin that rounding hides whether they touch.
 - Edges of two bodies that run so close to each other, or cross at such a small angle, that it is not known where the wall ends.
@@ -827,7 +837,7 @@ With two materials the theory is that of a beam whose stiffness changes at the w
 
 ## Qualification list
 
-The mesher may take the place of Gmsh in the app only while it meshes the parts of one list: `libs/openfea-mesher/qualification/list.json`. It has the ten STEP fixtures of this repository and the 59 bodies that OpenZCAD built, and says for each what it stands for: holes, fillets, lofts, thin walls, closed voids, threads and so on. A check meshes them all, through the calls that the app would use (`mesh_step` and `mesh_arena`), and CI runs it in the job `mesher`:
+The mesher took the place of Gmsh in the app on the condition that it meshes the parts of one list: `libs/openfea-mesher/qualification/list.json`. It has the ten STEP fixtures of this repository and the 59 bodies that OpenZCAD built, and says for each what it stands for: holes, fillets, lofts, thin walls, closed voids, threads and so on. A check meshes them all, through the calls that the app would use (`mesh_step` and `mesh_arena`), and CI runs it in the job `mesher`:
 
 ```sh
 pnpm --filter @openfea/mesher test:qualification
@@ -860,7 +870,7 @@ It also fails if a file in one of the two folders is not on the list or a listed
 
 **Two states for parts that are not meshed.**
 
-- `notMeshedYet` is for a part that should be meshed and is not, with the sizes at which it is not, the text of the refusal and its cause. The check fails when one of these sizes is refused for another reason, and also when it is meshed, so that it is taken out and has to work from then on. Sizes that are not named have to work already. One part has this state, at both sizes. `loft-square-to-round` turns by 135 degrees on its way up. Remus triangulates each of its 32 twisted faces with four triangles, however fine a triangulation is asked for, so the mesher starts from triangles that face the wrong way and refuses the part.
+- `notMeshedYet` is for a part that should be meshed and is not, with the sizes at which it is not, the text of the refusal and its cause. The check fails when one of these sizes is refused for another reason, and also when it is meshed, so that it is taken out and has to work from then on. Sizes that are not named have to work already. No part has this state. `loft-square-to-round` was the last: it turns by 135 degrees on its way up, and Remus cut each of its 32 twisted faces into four triangles at any accuracy, so the mesher started from triangles that faced the wrong way. Since Remus 2026.3.65 such a face has as many as the accuracy needs. The meshes of the other 80 parts are the same bit for bit, at both sizes.
 - `excluded` is for a part that no mesher can be expected to handle, with the reason. No part has it.
 
 **Results.** An ordinary native build on 2026-12-31, medium before the slash and fine after it, sizes in mm where no unit is given. All 130 tries of the parts without sizes on faces and their checks took 39 seconds with six threads, on a machine with other work. The time in the table is that of the mesh alone.
@@ -913,7 +923,7 @@ It also fails if a file in one of the two folders is not on the list or a listed
 | fillet-face | 2.61 / 1.74 | 13,952 / 40,404 | 8,878 / 27,525 | 0.286 / 0.344 | 0.4 / 0.7 |
 | fillet-into-fillet | 3 / 2 | 7,151 / 16,328 | 3,997 / 10,053 | 0.453 / 0.499 | 0.1 / 0.2 |
 | fillet-variable | 3.74 / 2.49 | 12,273 / 36,883 | 7,845 / 25,038 | 0.483 / 0.514 | 0.4 / 0.7 |
-| loft-square-to-round | 2.61 / 1.84 | not meshed yet | | | |
+| loft-square-to-round | 2.61 / 1.84 | 19,699 / 48,381 | 12,593 / 32,449 | 0.228 / 0.264 | 1.1 / 1.1 |
 | mirrored-clevis | 3.98 / 2.66 | 6,484 / 20,474 | 3,639 / 12,610 | 0.293 / 0.474 | 0.1 / 0.2 |
 | perforated-plate | 3 / 2 | 9,920 / 17,889 | 4,427 / 9,171 | 0.296 / 0.435 | 0.2 / 0.2 |
 | pipe-tee | 3.04 / 2 | 13,733 / 44,368 | 6,814 / 25,915 | 0.350 / 0.506 | 0.3 / 0.7 |
@@ -964,7 +974,7 @@ Those that share nodes, each node counted once, from a run of all 162 tries:
 | stepped-pin-shared | 3.2 / 2.13 | 18,108 / 45,535 | 11,940 / 31,128 | 0.210 / 0.255 | 0.5 / 0.8 |
 | touching-t-bar-shared | 9.03 / 6.02 | 2,101 / 3,537 | 1,054 / 1,810 | 0.351 / 0.364 | 0.1 / 0.1 |
 
-**Close to the limit.** Rounding decides ties, so all meshed parts were made again in 12 variants whose sines, cosines and arcs differ in the last digit. None of the 1,536 meshes was below 0.05. The lowest and highest values of the parts that were below 0.1 in any of them:
+**Close to the limit.** Rounding decides ties, so all meshed parts were made again in 12 variants whose sines, cosines and arcs differ in the last digit. None of the 1,536 meshes was below 0.05. `loft-square-to-round` was not among them, as it could not be meshed then. The lowest and highest values of the parts that were below 0.1 in any of them:
 
 | Part, size in mm | Lowest SICN | Of the corners alone | Straight edges |
 | --- | --- | --- | --- |
@@ -985,11 +995,10 @@ The curved elements of the first two are at the limit because the mesher works t
 
 ## What is missing
 
-- **Bodies that share nodes where they overlap or touch along a line.** They are refused. See [Bodies that share nodes](#bodies-that-share-nodes). The app asks for it without a connection and for fused bodies, and Gmsh then makes the mesh.
+- **Bodies that share nodes where they overlap.** Most are joined, but not a weld bead along an edge, a ball over the end of a rod, a screw that is larger than its hole, a ring with a press fit of 0.05 mm, or a frame of tubes that go into each other. See [Bodies that share nodes](#bodies-that-share-nodes).
 - **Three test files are refused** although they hold a solid: `openzcad_e_nurbs_fillet_plate`, whose edges are 0.9 mm off a face, `shapr_untrimmed_nurbs_domain`, whose surface crosses itself, and `mambo_b1_untrimmed_nurbs`, which the STEP reader refuses because an edge starts 0.00006 mm beside its curve.
 - **A solid in separate pieces** is refused, because a support on one does not hold the other. With `separate_lumps` it is meshed.
 - **Edges that stay straight.** In the seed holder tray, whose pocket walls touch at an angle of zero, 236 at 12 mm, 228 at 5 mm and 315 at 2 mm with the node limit. In WebAssembly, three other files have 2 each, at 12 or 5 mm. An ordinary native build has them in other places: the filleted block has none in WebAssembly and 6 there, at 12 mm.
-- **Lofts that turn far on their way** can be refused, because the kernel triangulates their twisted faces too coarsely (see [Qualification list](#qualification-list)).
 - **Splines with a sharp edge inside a face** are refused. The mesh would have to keep that edge like one between two faces.
 - **Bends of a very small radius inside a spline** are cut off without a word, unless they are so short that they count as a sharp edge. In a block of 60 mm whose top bends by 46 degrees within 0.0003 to 0.01 mm, meshes of 5 and 12 mm were up to 0.3 to 0.4 and 0.6 to 0.7 mm off the bend. A bend that turns by less than 0.8 radians within one element asks for no elements below a fifth of the size.
 - **Thin spiral walls written as splines** can be refused at some sizes, because the surface would cross itself or a middle node has no safe place. Of three such parts, tried at seven sizes from 4 to 30 mm, one was refused at one size.
@@ -1033,61 +1042,68 @@ The curved elements of the first two are at the limit because the mesher works t
 - **A mesh much coarser than the node limit allows** can come out of the search, if the sizes in between do not work. A pipe tee with a fillet has 21,332 nodes with a limit of 166,666, when asked for 0.012 mm. Asked for 0.9 to 2 mm it is refused, with a limit of 166,666 nodes as without one, because a node there is up to 0.0005 mm off its face.
 - **Sizes much too small** are refused without a node limit. Seven parts at sizes of 0.05 to 0.0000001 mm took up to 1.3 seconds and 20 MB in WebAssembly, but one of them, a torus, at 0.05 mm 4.9 seconds and 213 MB, because its area alone does not show it. With one the elements are made larger until the mesh fits. That took 5 to 20 seconds and at most 122 MB for the same parts, and up to 30 seconds and 227 MB for others at a billionth of a millimetre, all on a busy machine. A request for 100 million elements around a circle took up to 19 seconds and 229 MB without a node limit and up to 106 seconds and 121 MB with one. For absurdly small sizes, such as 1e-100 mm, the 64 tries are not enough, and there is an error in place of a mesh.
 - **Absurdly small steps and chamfers** can keep the mesher busy without an end: a chamfer of 0.00001 mm and a step of 0.0001 mm did not finish.
-- **Closing the gaps** of open parts, which Gmsh does today with the OpenCASCADE inside it. Ours can do it, but the app has no room for it yet. See [Checking and repairing](#checking-and-repairing).
+- **Some repairs of open parts.** See [Checking and repairing](#checking-and-repairing).
 
-## What still needs Gmsh
+## What went with Gmsh
 
-These features of the app call Gmsh, and each has to be replaced before it can leave the bundle:
+Gmsh is a development dependency. The tests compare with it through `@openfea/mesh-intake/gmsh`, which nothing in the app may import (`scripts/cloud-retirement-guard.test.mjs` looks at the sources and at the build). These parts had a mesh, an answer or a repair only from Gmsh, and the user is now told that there is none:
 
-| Feature | Where | What it needs |
-| --- | --- | --- |
-| Bodies that overlap, without a connection or fused | `meshStepFile` | A union. The build in the app can not join, as that would more than double it ([In the browser](#in-the-browser)). `OverlappingTBar` is one |
-| Bodies that touch only along a line or at a point, without a connection or fused | `meshStepFile` | The same. `RollerOnPlate` without a connection is one. Tied or in contact it is meshed by ours |
-| Bodies with a gap of 4 to 40 millionths of the smaller one, without a connection or fused | `meshStepFile` | A rule whether they touch. Gmsh leaves them apart, so the run stops because one is loose |
-| Fused bodies that do not touch each other | `meshStepFile` | Nothing: Gmsh refuses them too |
-| Parts that ours refuses, or for which its elements are too flat | `meshStepFile` | See [What is missing](#what-is-missing) |
-| Whether an uploaded part is a closed solid, for files that our reader refuses | `inspectStepFile` | Ours answers for all others. What is left: files it calls damaged, several `DATA` sections, solids built from primitives, and edges further from their faces than it allows |
-| A picture of a part whose surface OpenCASCADE can not show, for the same files | `inspectStepFile` | The same. The check returns the triangles of each face |
-| **Close the gaps** | `repairStepFile` | A `cad.wasm` with the feature `repair`, which is 0.45 MB larger compressed. The app then asks ours first without another change |
+| Part | What the app says now |
+| --- | --- |
+| Bodies that overlap and can not be joined, without a connection or fused | There is no mesh, which two overlap and where, and to join them or remove the overlap. See [What is missing](#what-is-missing) |
+| Bodies of different materials that overlap, without a connection | There is no mesh, which they are, and to give them the same material or remove the overlap |
+| Bodies that touch only along a line or at a point, when nothing else holds them together and the study has no connection | There is no mesh, which they are and where. A roller or a ball on a plate works with a tie or a contact. Blocks of which only edges or corners meet have to be joined in CAD |
+| Bodies with a gap of 4 to 40 millionths of the smaller one, without a connection | There is no mesh, and how far they are apart. Gmsh left them apart, and the run stopped because one was loose |
+| Fused bodies that do not touch each other on a wall | There is no mesh. Gmsh refused them too |
+| Parts that the mesher refuses, or for which its elements are too flat | There is no mesh, and why. See [What is missing](#what-is-missing) |
+| Files that our reader refuses: what it calls damaged, several `DATA` sections, solids built from primitives, edges further from their faces than it allows | Whether the part is a closed solid could not be checked. The upload and a run go on. If OpenCASCADE can not show the part either, the upload ends |
+| Gaps that the repair can not close | The gaps could not be closed here |
+| A solid of which some faces point inwards and others outwards. Gmsh does not look at that | That, and to export the part again |
 
 ### Checking and repairing
 
-`apps/openfea-web/src/workers/stepGeometryAnswer.ts` decides who answers. It asks our own reader first. What ours finds wrong with the part, such as an open side or a solid without volume, is the answer, and Gmsh is not loaded. Gmsh is asked when ours says that it can not tell, when it breaks down or can not be loaded, and when `cad.wasm` has no such call. A file that ours calls damaged also goes to Gmsh, because that ends the upload and Gmsh reads some files in which a few statements are missing. The messages, the order in which faults are looked for, and the limits for a repair are the same for both (`libs/openfea-mesh-intake/src/stepGeometry.ts`).
+`apps/openfea-web/src/workers/stepGeometryAnswer.ts` asks our own reader. What it finds wrong with the part, such as an open side or a solid without volume, is the answer. Where it says that it can not tell, where it breaks down, can not be loaded or takes more than 30 seconds, the part is not checked. Then nothing says that the file is bad: the status is `unchecked`, the message after the upload and the Model panel ask the user to compare the shape with the real part, and a run is not stopped. A file that ours calls damaged is such a case too, because other readers read some files in which a few statements are missing. The messages, the order in which faults are looked for, and the limits for a repair are in `libs/openfea-mesh-intake/src/stepGeometry.ts`.
 
-The committed `cad.wasm` has the check (feature `solids`) and not the repair (feature `repair`), so **Close the gaps** still goes to Gmsh. The code is in `check.rs` and `repair.rs` in `libs/openfea-cad/src`. `node scripts/build-wasm.mjs --repair FILE` builds a file with both, and `repair.test.ts` runs on it in the CI job `mesher`.
+The code is in `check.rs` (feature `solids`) and `repair.rs` (feature `repair`) in `libs/openfea-cad/src`, and both are in the committed `cad.wasm`.
 
 What the check can answer, and what the app does with it:
 
 | Answer of ours | In the app |
 | --- | --- |
 | Closed solids | The part is used |
-| No solid, loose faces, or a solid without volume | The part is open or invalid, with the same messages as from Gmsh |
+| No solid, loose faces, or a solid without volume | The part is open or invalid |
+| A solid whose faces all point inwards (`insideOutSolids`) | The message says so and not that there are gaps. **Close the gaps** turns it round |
+| A solid of which only some do (`mixedSolids`) | The part is shown and can not be run. No repair is offered, as nothing tells which faces are right |
+| On which side of its faces a solid is can not be told | The part is not checked |
 | Faces that the file names but does not hold in full (`unreadFaces`) | The part is open. The message gives their number, and says that the file may be damaged |
-| An answer that the reader or the file speaks against, as said below | Gmsh is asked, for the picture too |
-| A volume that can not be told, bodies without a known place, a part of the file that it does not read, more work than it allows, faces without triangles | Gmsh is asked |
-| A damaged file | Gmsh is asked, and only what Gmsh says ends the upload |
+| An answer that the reader or the file speaks against, as said below | The part is not checked, and the picture of it is not used |
+| A volume that can not be told, bodies without a known place, a part of the file that it does not read, more work than it allows, faces without triangles | The part is not checked |
+| A damaged file | The part is not checked |
 
-**Ours answers only where nothing of ours speaks against it** (`stated.rs`). Remus calls a solid closed when its edges are used as often as they should be. It does not see that the edges of a face are out of order, and it passes over some surfaces beside a solid without a word. So three things have to hold, or Gmsh is asked:
+**Ours answers only where nothing of ours speaks against it** (`stated.rs`). Remus calls a solid closed when its edges are used as often as they should be. It passes over items that it does not know beside a solid without a word, and it puts some things right in its own answer that other readers take as the file says them, such as the order of edges. So three things have to hold, or there is no answer:
 
-1. The reader that the display uses (`read_step`) finds the file closed or not as the check does, with as many faces. It reads the file again and looks whether the triangles close.
-2. Every item that a shape representation lists is of a known type: a body, a point, a curve, an axis, a placed part, or a set of points, curves and axes. In every loop each edge starts at the vertex where the one before it ends.
-3. Remus noticed nothing about the part but changes within its accuracy. Edges that do not lie on their face count for open parts too, because the triangles of that face are wrong.
+1. The reader that the display uses (`read_step`) finds the file closed or not as the check does, with as many faces. It reads the file again and looks whether the triangles close. Of a solid that is inside out it has to find just that: closed, with all it encloses of the wrong sign. Neither the display nor the mesher takes such a solid, so it has to be repaired first.
+2. Every item that a shape representation lists is of a known type: a body, a point, a curve, an axis, a placed part, a set of points, curves and axes, or a drawing note. A note, such as a dimension with its text and arrows, says nothing about the shape. An assembly part that holds no body, only a loose sketch or point, does not count against the rest either.
+3. Remus noticed nothing about the part but changes within its accuracy. Three things count for open parts too: edges that do not lie on their face and edges that Remus had to put in order, because the triangles of that face are wrong or not those of other readers, and surfaces that it did not read, because they are in none of its numbers.
 
-Each item and each loop is looked at once, however often the file refers to it, so the time grows with the size of the file. A part to be repaired has to meet the second point before the repair starts. A repaired file has to pass the whole check before it is handed over.
+Until Remus 2026.3.65 our own code also looked whether the edges of a loop follow one another. Remus does that now for every loop that a face of the part uses, and by place and not by vertex: two vertices within 1e-8 mm of each other are one.
 
-This was tried on 595 files damaged on purpose: edges out of order, turned, used twice or missing, bounds and faces missing, doubled or turned, vertices and surfaces moved, and surfaces, curves, points and bodies beside a solid in nine kinds of representation. Before the rule the check called 333 closed, and the reader refused 88 of them. With it 182 are called closed and 56 open, and the reader agrees on each. Our mesher meshes all 182. The other 357 go to Gmsh. In 169 files with one of these faults and a missing face too it holds as well. A surface in a representation that is not one of shape, such as construction geometry, is no part of it, for Gmsh neither. In a file without a solid nothing tells that a face lies on another surface than its edges. It is called open, which it is, but its picture can be wrong.
+Each item is looked at once, however often the file refers to it, so the time grows with the size of the file. A part to be repaired has to meet the second point before the repair starts. A repaired file has to pass the whole check before it is handed over.
 
-The committed file was compared with Gmsh on 222 files: the parts of this repository, test files of `occt-import-js` and Remus, and parts made with gaps, missing faces and other faults. Status, fault and the numbers of solids, faces and loose faces were the same for 191. An empty file is refused before either is asked. These 21 go to Gmsh:
+This was tried on 595 files damaged on purpose: edges out of order, turned, used twice or missing, bounds and faces missing, doubled or turned, vertices and surfaces moved, and surfaces, curves, points and bodies beside a solid in nine kinds of representation. Before the rule the check called 333 closed, and the reader refused 88 of them. With it 182 are called closed and 56 open, and the reader agrees on each. Our mesher meshes all 182. Another 14 have one face that points inwards, and the check says so. The other 343 get no answer. In 169 files with one of these faults and a missing face too it holds as well: 62 are called open and 107 get no answer. A surface in a representation that is not one of shape, such as construction geometry, is no part of it, for Gmsh neither. In a file without a solid nothing tells that a face lies on another surface than its edges. It is called open, which it is, but its picture can be wrong.
+
+The committed file was compared with Gmsh on 222 files: the parts of this repository, test files of `occt-import-js` and Remus, and parts made with gaps, missing faces and other faults. Status, fault and the numbers of solids, faces and loose faces were the same for 193. An empty file is refused before either is asked. These 18 get no answer from ours:
 
 - eight files that ours calls damaged. Gmsh reads none of them,
 - a file with two `DATA` sections, which Gmsh finds closed, and a solid built from primitives, only triangles and only wires, which it can not read,
 - one with a spline face whose edge is 0.00006 mm away from it, which is more than Remus allows. Gmsh finds it closed,
-- seven that ours called closed before the rule, as Gmsh does: two with edges 0.05 and 1.1 mm off their faces, two with flat faces that have no edges of their own, two with drawing notes among the shape, and a solid that is inside out,
+- four that ours called closed before the rule, as Gmsh does: two with edges 0.05 and 1.1 mm off their faces, and two with flat faces that have no edges of their own,
 - a part with a gap in the border of a face, which Gmsh can not read.
 
-In nine ours differs and gives the answer. In four of them ours says closed and Gmsh does not. The other way round there is none.
+In ten ours differs and gives the answer. In four of them ours says closed and Gmsh does not. The other way round there is one, the solid that is inside out.
 
 - **Closed only with ours:** a half cylinder of splines and a band of a torus, of which Gmsh reads nothing, and two caps of a ball, where Gmsh finds no volume in one and an open face in the other. They have two to four faces, and our mesher meshes all four.
+- A solid that is inside out (one file) is called that. Gmsh does not look at the side of a face.
 - A solid that is flat (one file) is a solid without volume, where Gmsh finds none.
 - A face whose border crosses itself (one file) is one face, as in the file, and not two.
 - Two faces that refer to a missing curve (one file) are counted as not complete, and Gmsh counts them as faces. Both call the part open.
@@ -1095,20 +1111,20 @@ In nine ours differs and gives the answer. In four of them ours says closed and 
 
 Gmsh also counts the seams of round faces as open edges. Ours does not, and for a closed solid the number is only reported.
 
-**Close the gaps**, in the build that has it, gave a closed solid for 168 of the files and for 117 with Gmsh. Most of the difference are healthy parts that Gmsh refuses, because it can not join their faces or measures them too large afterwards. All 168 files have only exact faces, are read back as closed solids, and open in OpenCASCADE with the same faces. Of the parts with a fault:
+**Close the gaps** gave a closed solid for 173 of the files and for 117 with Gmsh. Most of the difference are healthy parts that Gmsh refuses, because it can not join their faces or measures them too large afterwards. All 173 files have only exact faces, are read back as closed solids, and open in OpenCASCADE with the same faces. Of the parts with a fault:
 
 - Both close gaps of 0.005 and 0.015 mm in a part of 17.5 mm, where the tolerance is 0.0175 mm, and neither one of 0.019 mm. Both cover 1 to 16 openings and not 17.
 - Only ours closes a box without two neighbouring sides, a box with a twisted opening, two open boxes, half a ball without its floor, and a rounded block without one of its round edges or corners.
 - A side that was drawn 0.015 mm too high stays there, and the others are made longer. The block has 961.8 mm³ then, as drawn. Gmsh moves corners and gets 960.6.
-- Eight go to Gmsh, which repairs them: a gap of 0.1 mm beside a round face, a solid with a copy of one of its faces beside it, the files above with two `DATA` sections, with the spline edge and with drawing notes, and two with edges off their faces.
+- Only Gmsh repaired these: a gap of 0.1 mm beside a round face, a solid with a copy of one of its faces beside it, the files above with two `DATA` sections and with the spline edge, and one with edges about 1 mm off a face.
 
-**Some repairs are a guess**, and ours says so (`doubts`): more than one new face, a new curved face, open faces in separate pieces, more than one solid, faces that were not complete in the file, and bodies without a known place. That was so for 11 of the 168. The part is used all the same. The Model panel says in words what was guessed and asks the user to compare the part with the real one (`repairDoubts.ts`), and the message after the repair says to look at it. A cover over a missing round corner makes the part 0.7% larger from corner to corner, for example.
+**Some repairs are a guess**, and ours says so (`doubts`): more than one new face, a new curved face, open faces in separate pieces, more than one solid, faces that were not complete in the file, a solid that was inside out, faces that lay the other way round than their neighbours, and bodies without a known place. That was so for 11 of the 173. The part is used all the same. The Model panel says in words what was guessed and asks the user to compare the part with the real one (`repairDoubts.ts`), and the message after the repair says to look at it. A cover over a missing round corner makes the part 0.7% larger from corner to corner, for example.
 
 The volumes in the report of a repair are an approximation: they come from triangles and are up to about 1% low on round parts. They only serve to compare the part before with the part after, and the app shows them nowhere.
 
 In Node a check took 7 ms at the median and at most 5.4 seconds, for 18,000 triangles as faces, against 1.3 and 28 seconds with Gmsh, which has to start each time. About half of that is the second reading. A repair took 17 ms and at most 11.2 seconds, against 1 second and 173.
 
-**Size.** The commit of Remus that has the check made `cad.wasm` 0.26 MB larger compressed before the check was even in it, and the check adds 0.09 MB. Most of the first part is a test of every imported solid for faces that are inside out, which needs to know whether a point is inside a solid. The limit for offline use had 0.19 MB left. So `build-wasm.mjs` compiles Remus for a small file and not for speed (`opt-level = "z"`), and our mesher as before. That takes off as much as both add: 1.69 MB compressed before and 1.70 MB after. 100 meshes of 33 parts are the same byte for byte as with the commit before, and take 3 to 5% longer. Reading a part takes about twice as long, at most 0.6 seconds for those parts. What the kernel does most of the work for got slower in the same way, until its crate for splines was compiled for speed again (see below). With the walls that bodies share the file has 1.82 MB compressed, and 144 meshes of 20 files with several bodies, 64 of them with shared nodes, are the same byte for byte as before. With the repair it would have 2.26 MB, which does not fit as long as Gmsh is in the app too.
+**Size.** Remus is compiled for a small file and not for speed (`opt-level = "z"`), and our mesher for speed. That was necessary while Gmsh took most of the limit for offline use. 100 meshes of 33 parts are the same byte for byte either way, and take 3 to 5% longer. Reading a part takes about twice as long, at most 0.6 seconds for those parts.
 
 **One crate of Remus is compiled for speed.** An assembly of 18 bodies with spline faces (`as1-tu-203` of the CAx test files), meshed apart at 20 mm, spends three quarters of its time in `remus-math`, where points on splines and their derivatives are computed. The meshes are the same byte for byte with each of these:
 
@@ -1120,13 +1136,13 @@ In Node a check took 7 ms at the median and at most 5.4 seconds, for 18,000 tria
 | `remus-math` at 3 | 1,853,587 | 12,442 | 11.0 | 0.18 | 0.11 |
 | All of Remus at 3 | 2,169,297 | does not fit | 10.4 | 0.18 | 0.11 |
 
-`"s"` is used, because it leaves 10 kB more for the rest of the app than 2 and costs a tenth of the time. The free bytes are those of the limit for offline use.
+`"s"` is used. The free bytes are those of the limit for offline use, while Gmsh was in the app and without the repair. Now there is room for a faster build of the rest of Remus. Nobody has measured yet what that is worth.
 
 ### The bracket sample
 
 Since 2026-12-31 our mesher makes this one too. Its solid comes with the app as a STEP file (`bracketSolid.step`), with the seam between base and upright and with the faces of the display model. The worker knows their names in the order of the file (`BRACKET_FACE_IDS`), so it compares nothing with OpenCASCADE. `sampleFaceAreas.test.ts` checks the name, area and place of all 17.
 
-Where our mesher gives no mesh, or its program cannot be loaded, Gmsh meshes the same file, as for an uploaded part, and the faces get their names by place. The next mesh asks for ours again. A project can hold a bracket of other dimensions, in a file written by hand. It is refused (`isSampleBracket`), since the mesh of the sample would answer for another part. Where the project says that it is the sample, its shape is corrected when it opens, and that is said.
+If the program of the mesher cannot be loaded, the user is told to reload the page, and the next mesh asks for it again. A project can hold a bracket of other dimensions, in a file written by hand. It is refused (`isSampleBracket`), since the mesh of the sample would answer for another part. Where the project says that it is the sample, its shape is corrected when it opens, and that is said.
 
 Before, a test compared its result with `bracket-static.json`, the answer of a retired server on one mesh of 611 nodes with linear elements. That is 18% below the converged displacement, so it says whether the solver still gives the same on that mesh and nothing about a mesher. It is kept for that. The reference for the mesh is now a converged result, from six meshes of each mesher (`testdata/bracket-reference.json`). Aluminium, held at the base, 1,000 N sideways on the top, quadratic elements:
 
@@ -1240,8 +1256,8 @@ One layer of quadratic elements bends nearly as it should. What it can not follo
 
 Of the 59 bodies of the [Qualification list](#qualification-list), written as STEP files by Remus and meshed at medium and fine:
 
-- **55 are meshed by ours in the app**, and 57 by Gmsh. `ring-torus` is not in these numbers: it has one face, so it can not be held and pushed. Ours meshes it when called directly.
-- **Only Gmsh:** `loft-square-to-round`, which ours refuses, and `spur-gear`. Ours meshes the gear, but OpenCASCADE does not show all its faces as they are, so the app can not tell which is which.
+- **56 are meshed by ours in the app**, and 57 by Gmsh. `ring-torus` is not in these numbers: it has one face, so it can not be held and pushed. Ours meshes it when called directly.
+- **Only Gmsh:** `spur-gear`. Ours meshes it, but OpenCASCADE does not show all its faces as they are, so the app can not tell which is which.
 - **Only ours:** `embossed-text` at medium, where the worst element of Gmsh is too flat.
 - **Neither:** `pipe-tee`. OpenCASCADE shows two of its faces with no area. Ours meshes it, but the app can not tell its faces apart, and Gmsh takes them for damaged.
 

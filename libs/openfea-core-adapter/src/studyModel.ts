@@ -74,9 +74,13 @@ type ActualCoreVolumeMeshArtifact = {
   model: OpenFEAModelJson;
   displayFrame?: DisplayFrameTransform;
   payloadContacts?: PayloadContact[];
-  meshConnectivity?: {
-    connectedComponents?: number;
-  };
+  meshConnectivity?: StoredMeshConnectivity;
+};
+
+type StoredMeshConnectivity = {
+  connectedComponents?: number;
+  /** Bodies that overlapped and were joined into one before the mesh, counted from zero. */
+  joinedBodies?: number[][];
 };
 
 export type CoreCloudGeometrySource = {
@@ -585,6 +589,11 @@ function materialResolutionForAssignment(
  */
 export function perBodyMaterialMeshMismatch(study: Study, model: OpenFEAModelJson): string | undefined {
   if (!bodiesDifferInMaterial(study.materialAssignments)) return undefined;
+  const mixed = actualCoreVolumeMeshArtifact(study)?.meshConnectivity?.joinedBodies?.find((bodies) =>
+    bodiesDifferInMaterial(bodies.flatMap((body) => materialAssignmentForBody(study.materialAssignments, `step-object-${body + 1}`) ?? [])));
+  if (mixed) {
+    return `The bodies ${mixed.map((body) => body + 1).join(", ")} overlap and were joined into one for the mesh, so they cannot have different materials. Give them the same material, or remove the overlap in your CAD program.`;
+  }
   if (model.elementBlocks.some((block) => bodyIdFromElementBlockName(block.name) !== undefined)) return undefined;
   return "The mesh was generated before the bodies had their own materials. Generate the mesh again so each body carries its material.";
 }
@@ -941,7 +950,7 @@ function actualCoreVolumeMeshArtifact(study: Study): ActualCoreVolumeMeshArtifac
     source?: string;
     meshSource?: string;
     artifacts?: {
-      meshConnectivity?: { connectedComponents?: number };
+      meshConnectivity?: StoredMeshConnectivity;
       actualCoreModel?: unknown;
       coreModel?: unknown;
       volumeMesh?: unknown;

@@ -11,7 +11,7 @@ The production web application owns project editing, meshing, solving, result pe
 | `POST /api/projects/import` | `openLocalProjectPayload` | import and migration coverage in `lib/api.test.ts` and `projectFile.test.ts` |
 | `POST /api/projects/:id/uploads` | `createLocalUploadResponse` plus STEP/STL browser inspection | upload, cancellation, STEP, STL, and worker coverage in `lib/api.test.ts` and worker tests |
 | `PUT /api/projects/:id` | immutable local project update | rename coverage in `lib/api.test.ts` |
-| `POST /api/studies/:id/mesh` | our own mesher, Gmsh WASM, or explicit preset estimate | mesh, quality rejection, repair, and convergence coverage in `lib/api.test.ts` and `lib/wasmMeshing.test.ts`; which mesher in `lib/whichMesher.test.ts` |
+| `POST /api/studies/:id/mesh` | our own mesher, or explicit preset estimate for geometry without a solid | mesh, quality rejection, repair, and convergence coverage in `lib/api.test.ts` and `lib/wasmMeshing.test.ts`; what is asked and said in `lib/stepPartMesh.test.ts` |
 | `POST /api/studies/:id/materials` | local study mutation | material/process coverage in `lib/api.test.ts` |
 | `POST /api/studies/:id/supports` | local study mutation | support coverage in `lib/api.test.ts` |
 | `PUT /api/studies/:id` | local study mutation | study-update coverage in `lib/api.test.ts` |

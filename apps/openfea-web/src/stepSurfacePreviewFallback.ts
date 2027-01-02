@@ -1,6 +1,7 @@
 import type { StepGeometryInspection, StepSurfacePreview } from "@openfea/mesh-intake";
 import type { OcctMesh } from "occt-import-js";
 import { loadModule } from "./lib/loadModule";
+import { previewFailure } from "./refusals";
 
 type CachedStepSurfacePreview = {
   inspection: StepGeometryInspection;
@@ -53,9 +54,8 @@ export function preferStepSurfacePreview(contentBase64: string): CachedStepSurfa
 }
 
 /**
- * Generate the fallback off the main thread. The mesh worker already performs
- * the necessary Gmsh surface meshing for topology inspection, so retaining its
- * typed arrays avoids a second heavyweight CAD import.
+ * The triangles of our own reader, for a file of which OpenCASCADE gives none.
+ * The check of the part makes them too, so its answer is kept with them.
  */
 export async function loadStepSurfacePreviewFallback(contentBase64: string): Promise<CachedStepSurfacePreview> {
   const cached = resolved.get(contentBase64);
@@ -72,7 +72,7 @@ export async function loadStepSurfacePreviewFallback(contentBase64: string): Pro
       const result = await client.inspectStepFileInWorker({
         stepContent: bytes.buffer as ArrayBuffer,
         includeSurfacePreview: true
-      });
+      }).catch((error: unknown) => { throw previewFailure(error); });
       if (!result.surfacePreview?.meshes.length) {
         throw new Error("The STEP file has no faces to show.");
       }

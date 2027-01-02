@@ -14,7 +14,8 @@ import { cancelWasmMeshing, canMeshStudyOnDemand, formatBudgetCoarseningNote, ge
 import { coreMeshStatisticsForStudy, structuredBlockGrid, geometrySourceForStudy, hasActualCoreVolumeMesh, isComplexGeometry, openFeaCoreEligibility, thermalSourceOf, OPENFEA_CORE_MESH_REQUIRED_REASON } from "@openfea/core-adapter";
 import { CONVERGENCE_PRESETS, runStaticMeshConvergence, type ConvergenceProbe, type ConvergenceSetup } from "../meshConvergence";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
-import { REPAIRED_PART_NOTE, repairDoubtSentences } from "../repairDoubts";
+import { repairFailure, uncheckedBecause } from "../refusals";
+import { UNCHECKED_PART_NOTE, onlyTurnedRound, repairDoubtSentences, repairedPartNote } from "../repairDoubts";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL, isSupportedGeometryExtension } from "../geometryFormats";
 import { RESULTS_READY } from "../state/statusText";
 import { meshSummaryForPreset } from "./meshEstimates";
@@ -294,7 +295,7 @@ async function uploadModelWithGeometry(
 }
 
 /**
- * Export a healed STEP through Gmsh, then feed those bytes back through the
+ * Write a healed STEP file, then feed those bytes back through the
  * normal replacement path. Re-importing intentionally resets face-bound
  * setup because healing/capping can renumber B-rep faces.
  */
@@ -312,7 +313,7 @@ export async function repairUploadedStepModel(
   const client = await loadModule(() => import("../workers/meshWorkerClient"));
   const repaired = await client.repairStepFileInWorker({
     stepContent: base64ToArrayBuffer(embeddedModel.contentBase64)
-  });
+  }).catch((error: unknown) => { throw repairFailure(error); });
   // Do not let an old repair persist over a model/project selected while the
   // worker was healing the B-rep. The caller's generation guard changes at
   // action initiation, before the newer upload has to finish.
@@ -323,12 +324,15 @@ export async function repairUploadedStepModel(
     status: "repaired",
     inspection: repaired.inspection,
     repair: repaired.repair,
-    message: REPAIRED_PART_NOTE
+    message: repairedPartNote(repaired.repair).text
   }, mutationOptions);
   const isGuess = repairDoubtSentences(repaired.repair.doubts).length > 0;
+  const done = onlyTurnedRound(repaired.repair)
+    ? "The faces of the part are turned round, and point outwards now. Look at the part."
+    : `The gaps are closed${repaired.repair.method === "heal_and_cap" ? `, with ${repaired.repair.cappedSurfaceCount} new face${repaired.repair.cappedSurfaceCount === 1 ? "" : "s"}` : ""}.${isGuess ? " Some of the shape is a guess, so look at the part." : ""}`;
   return {
     ...response,
-    message: `The gaps are closed${repaired.repair.method === "heal_and_cap" ? `, with ${repaired.repair.cappedSurfaceCount} new face${repaired.repair.cappedSurfaceCount === 1 ? "" : "s"}` : ""}.${isGuess ? " Some of the shape is a guess, so look at the part." : ""} Material, supports, loads, the mesh and earlier runs were taken off, because the faces can have changed.`
+    message: `${done} Material, supports, loads, the mesh and earlier runs were taken off, because the faces can have changed.`
   };
 }
 
@@ -345,10 +349,7 @@ async function inspectStepGeometryForUpload(filename: string, contentBase64: str
     const { inspection } = await client.inspectStepFileInWorker({ stepContent: base64ToArrayBuffer(contentBase64) });
     return stepGeometryMetadataFromInspection(inspection);
   } catch (error) {
-    return {
-      status: "unchecked",
-      message: `Whether the part is a closed solid could not be checked: ${messageFromUnknownError(error) || "unknown error"}`
-    };
+    return { status: "unchecked", message: uncheckedBecause(error) };
   }
 }
 
@@ -359,7 +360,8 @@ export function stepGeometryMetadataFromInspection(
     ? "repairable"
     : inspection.status === "solid"
       ? "solid"
-      : inspection.status === "invalid"
+      // The part can be looked at, unlike one of which nothing was read.
+      : inspection.status === "invalid" && inspection.issue !== "mixed_sides"
         ? "invalid"
         : "unrepairable";
   return { status, inspection, ...(inspection.message ? { message: inspection.message } : {}) };
@@ -381,9 +383,12 @@ function attachStepGeometryMetadata(project: Project, filename: string, stepGeom
 }
 
 function stepGeometryUploadNotice(stepGeometry: StepGeometryMetadata | undefined): string {
+  const { issue, message } = stepGeometry?.inspection ?? {};
+  if ((issue === "inside_out" || issue === "mixed_sides") && message) return message;
   if (stepGeometry?.status === "repairable") return "It has gaps between its faces. Close the gaps before you run.";
   if (stepGeometry?.status === "unrepairable") return "It has gaps between its faces that cannot be closed here. Export it again from your CAD program as a solid body.";
   if (stepGeometry?.status === "invalid") return stepGeometry.message ?? "The STEP file holds no valid solid body.";
+  if (stepGeometry?.status === "unchecked") return UNCHECKED_PART_NOTE;
   return "";
 }
 
@@ -435,7 +440,7 @@ async function stepDisplayFacesForUpload(filename: string, contentBase64: string
 
 export async function generateMesh(studyId: string, preset: MeshQuality, currentStudy: Study, displayModel?: DisplayModel, onProgress?: (message: string) => void, onPhaseProgress?: (progress: WasmMeshPhaseProgress) => void, options: GenerateMeshOptions = {}): Promise<{ study: Study; message: string }> {
   // Blocks use the Core solver's deterministic structured Tet10 grid, not
-  // Gmsh. Generate it here as well so the mesh step reports real counts and
+  // the mesher. Generate it here as well so the mesh step reports real counts and
   // remains available in wasm opt-out builds. No solve or result is implied.
   if (currentStudy && displayModel && !isComplexGeometry(displayModel, currentStudy) && geometrySourceForStudy(currentStudy, displayModel)?.kind === "structured_block") {
     const { targetSizeMm } = currentStudy.meshSettings;
@@ -469,36 +474,24 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
       message: `Meshed with ${nodes.toLocaleString()} nodes and ${elements.toLocaleString()} elements.`
     };
   }
-  // In-browser gmsh-wasm meshing (production default since A-M4). Returns
+  // In-browser meshing (production default since A-M4). Returns
   // null in opt-out builds or when the geometry has no wasm-meshable source.
-  // Estimate fallback is quarantined behind options.allowEstimateFallback and
-  // only for preview/sample geometry: uploaded STEP failures and typed
-  // quality/topology rejections are permanent and always surface instead of
-  // marking a fake estimate complete and failing again at Run.
+  // A mesh that failed is an error, never an estimate that fails again at Run.
   if (currentStudy) {
-    try {
-      const presetStudy: Study = { ...currentStudy, meshSettings: { ...currentStudy.meshSettings, preset } };
-      const geometry = geometrySourceForStudy(presetStudy, displayModel);
-      const wasmMeshed = await generateWasmMeshForStudy({
-        study: presetStudy,
-        displayModel,
-        geometry,
-        onProgress,
-        onPhaseProgress
-      });
-      if (wasmMeshed) return wasmMeshed;
-    } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") throw error;
-      if (
-        displayModel?.nativeCad?.format === "step" ||
-        (error instanceof Error && (error.name === "MeshQualityError" || error.name === "StepGeometryError"))
-      ) throw error;
-      if (!options.allowEstimateFallback) throw error;
-      onProgress?.(`The part could not be meshed (${messageFromUnknownError(error) || "unknown reason"}). The counts shown are estimates.`);
-    }
+    const presetStudy: Study = { ...currentStudy, meshSettings: { ...currentStudy.meshSettings, preset } };
+    const wasmMeshed = await generateWasmMeshForStudy({
+      study: presetStudy,
+      displayModel,
+      geometry: geometrySourceForStudy(presetStudy, displayModel),
+      onProgress,
+      onPhaseProgress
+    });
+    if (wasmMeshed) return wasmMeshed;
   }
   if (!options.allowEstimateFallback && !currentStudy) throw new Error("Open a study first, then generate the mesh.");
   if (!options.allowEstimateFallback) {
+    if (import.meta.env.VITE_WASM_MESHING === "0") throw new Error("Parts cannot be meshed in this copy of OpenFEA. Use one that has the mesher.");
+    if (typeof Worker === "undefined") throw new Error("This browser cannot mesh parts. Update it, or use another one.");
     throw new Error("This part cannot be meshed here. Upload it as a STEP file.");
   }
   const localFallback = () => {
@@ -789,7 +782,7 @@ const MESH_FIRST_SOLVE_PROGRESS_OFFSET = 20;
 function runSimulationLocally(study: Study, displayModel?: DisplayModel, options: RunSimulationOptions = {}): { run: StudyRun; message: string } {
   const runId = `run-local-${crypto.randomUUID()}`;
   // A-M4 local-first meshing: complex geometry without a stored Core volume
-  // mesh is meshed in-browser (real gmsh-wasm) before the solve; mesh and
+  // mesh is meshed in-browser before the solve; mesh and
   // solve are strictly sequential — both are memory-heavy.
   const needsMesh = isComplexGeometry(displayModel, study) && !hasActualCoreVolumeMesh(study, displayModel);
   const capabilities = { canMeshOnDemand: needsMesh && canMeshStudyOnDemand(study, displayModel) };

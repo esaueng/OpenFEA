@@ -1,7 +1,6 @@
-// In-browser meshing worker, with our own mesher and gmsh-wasm (plan A-M1 spike skeleton).
-// Mirrors performanceWorker.ts conventions. gmsh-wasm (and the whole
-// @openfea/mesh-intake meshing path) is loaded via dynamic import inside the
-// worker so the initial app bundle never pays for the ~44 MB WASM asset.
+// The mesh worker: our own reader and mesher, off the main thread. Both, and the
+// whole of @openfea/mesh-intake, are loaded when the first request arrives, so
+// that the page does not pay for them.
 import { runMeshOperation, type ReportMeshPhase } from "./meshOperations";
 import {
   normalizeMeshWorkerError,
@@ -23,32 +22,24 @@ workerScope.addEventListener("message", (event) => {
   void handleRequest(event.data);
 });
 
-/** Our own mesher, 1.6 MB instead of the 11 MB of Gmsh. */
 async function loadCadReader(): Promise<CadReader> {
-  const [{ createCadReader }, { cadWasmBinary }] = await Promise.all([loadModule(() => import("@openfea/cad")), loadModule(() => import("./cadWasmBinary"))]);
-  return createCadReader(await cadWasmBinary());
+  const [{ createCadReader }, { cadProgram }] = await Promise.all([loadModule(() => import("@openfea/cad")), loadModule(() => import("./cadWasmBinary"))]);
+  return createCadReader(await cadProgram());
 }
 
 async function handleRequest(request: MeshWorkerRequest): Promise<void> {
   const started = Date.now();
-  const reportPhase: ReportMeshPhase = (phase, elapsedMs, attempt) => {
+  const reportPhase: ReportMeshPhase = (phase) => {
     workerScope.postMessage({
       id: request.id,
       operation: request.operation,
       kind: "progress",
       phase,
-      elapsedMs: elapsedMs ?? Date.now() - started,
-      ...(attempt ? { attempt } : {})
+      elapsedMs: Date.now() - started
     } satisfies MeshWorkerResponse);
   };
   try {
-    // Lazy-load the meshing library (which itself lazy-loads the gmsh WASM
-    // module) only when the first meshing request arrives.
-    // Production deploys serve gmsh-core.wasm gzip-precompressed (Cloudflare's
-    // 25 MiB per-asset cap); hand the intake loader the browser-side fetch +
-    // gunzip strategy before any gmsh module is instantiated.
-    const [intake, { gmshWasmModuleOptions }] = await Promise.all([loadModule(() => import("@openfea/mesh-intake")), loadModule(() => import("./gmshWasmBinary"))]);
-    intake.configureGmshWasmModuleOptions(gmshWasmModuleOptions);
+    const intake = await loadModule(() => import("@openfea/mesh-intake"));
     const result = await runMeshOperation(intake, request, reportPhase, loadCadReader);
     const response = {
       id: request.id,

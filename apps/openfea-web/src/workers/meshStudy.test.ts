@@ -1,29 +1,23 @@
 // The app's own mesh-then-solve path on real STEP parts: face registry ->
 // generateWasmMeshForStudy -> stored mesh -> adapter solve. Only the worker
 // message plumbing is replaced; every request runs in this process.
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import * as intake from "@openfea/mesh-intake";
-import { generateBoxWithBoreStep } from "@openfea/mesh-intake";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { generateBoxWithBoreStep } from "@openfea/mesh-intake/gmsh";
 import { generateDiagonalWedgesStep, generateSmallBossStep, generateStripOnPlateStep } from "../../../../libs/openfea-mesh-intake/src/stepFixtures";
 import { buildOpenFeaCoreModelForStudy, hasActualCoreVolumeMesh } from "@openfea/core-adapter";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { isStructuralResultSummary, StudySchema, type DisplayModel, type Load, type Study } from "@openfea/schema";
-import { generateWasmMeshForStudy } from "../lib/wasmMeshing";
 import { deriveStudyForType } from "../state/studyCommands";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { stepBodyShapeForMesh, stepFaceRegistryFromBase64, type StepFaceRecord, type StepFaceRegistry } from "../stepFaces";
-import { loadCadReaderFromDisk } from "../testing/cadReader";
-import { runMeshOperation } from "./meshOperations";
-import type { MeshWorkerPayloads } from "./meshProtocol";
-import { geometrySourceForStudy } from "@openfea/core-adapter";
+import { meshBy } from "../testing/twoMeshers";
+import type { MesherName } from "./meshProtocol";
 
-/** Whether our own mesher is there. Without it every mesh comes from Gmsh. */
-const own = vi.hoisted(() => ({ isThere: true }));
 vi.stubGlobal("Worker", class {});
-vi.mock("./meshWorkerClient", () => ({
-  meshStepFileInWorker: (payload: MeshWorkerPayloads["meshStepFile"]) => runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, own.isThere ? loadCadReaderFromDisk : undefined),
-  cancelMeshWork: () => {}
-}));
+vi.mock("./meshWorkerClient", async () => {
+  const { meshHere } = await import("../testing/twoMeshers");
+  return { meshStepFileInWorker: meshHere, cancelMeshWork: () => {} };
+});
 vi.mock("./stepDisplayWorkerClient", () => ({
   readStepFileInDisplayWorker: async (content: Uint8Array) => {
     const { default: occtimportjs } = await import("occt-import-js");
@@ -63,17 +57,14 @@ describe("a load on a face the mesh splits", { timeout: 240_000 }, () => {
 });
 
 describe("a load added after meshing", { timeout: 240_000 }, () => {
-  afterEach(() => { own.isThere = true; });
-
-  it.each([
+  it.each<[string, MesherName, number]>([
     // Gmsh covers the side of the boss with a few triangles, and ours makes smaller ones there.
-    ["Gmsh", 4],
-    ["our own mesher", 40]
-  ])("lands on the small face it names on a mesh by %s, even when two triangles cover it", async (mesher, mostTriangles) => {
-    own.isThere = mesher !== "Gmsh";
+    ["Gmsh", "gmsh", 4],
+    ["our own mesher", "openfea", 40]
+  ])("lands on the small face it names on a mesh by %s, even when two triangles cover it", async (_, mesher, mostTriangles) => {
     const part = await stepPart(await generateSmallBossStep());
     const bottom = faceAt(part, [0, 0, -1], [undefined, undefined, 0]);
-    const meshed = await mesh(part, study(part, bottom, [force(faceAt(part, [1, 0, 0], [100, undefined, undefined]), 100)]), 12);
+    const meshed = await mesh(part, study(part, bottom, [force(faceAt(part, [1, 0, 0], [100, undefined, undefined]), 100)]), 12, mesher);
     const bossSide = faceAt(part, [1, 0, 0], [54, undefined, undefined]);
     expect(bossSide.area).toBeCloseTo(16, 6);
     const later = { ...meshed, loads: [force(bossSide, 100)] };
@@ -83,7 +74,7 @@ describe("a load added after meshing", { timeout: 240_000 }, () => {
     if (load?.type !== "surfaceForce") throw new Error("Expected a surface force.");
     const facets = new Set(model.surfaceSets!.find((set) => set.name === load.surfaceSet)!.facets);
     const loaded = model.surfaceFacets!.filter((facet) => facets.has(facet.id));
-    expect(later.meshSettings.summary!.source).toBe(own.isThere ? "wasm_openfea" : "wasm_gmsh");
+    expect(later.meshSettings.summary!.source).toBe(`wasm_${mesher}`);
     expect(loaded.length).toBeLessThanOrEqual(mostTriangles);
     expect(loaded.reduce((total, facet) => total + facet.area! * 1e6, 0)).toBeCloseTo(16, 6);
     for (const facet of loaded) expect(facet.center![0]).toBeCloseTo(0.054, 9);
@@ -256,11 +247,9 @@ function study({ displayModel }: Part, held: StepFaceRecord, loads: unknown[]): 
   });
 }
 
-async function mesh({ displayModel }: Part, unmeshed: Study, meshSizeMm: number): Promise<Study> {
+async function mesh({ displayModel }: Part, unmeshed: Study, meshSizeMm: number, mesher: MesherName = "openfea"): Promise<Study> {
   const sized: Study = { ...unmeshed, meshSettings: { ...unmeshed.meshSettings, targetSizeMm: meshSizeMm } };
-  const result = await generateWasmMeshForStudy({ study: sized, displayModel, geometry: geometrySourceForStudy(sized, displayModel) });
-  if (!result) throw new Error("The part was not meshed.");
-  return result.study;
+  return (await meshBy(mesher, { displayModel }, sized)).study;
 }
 
 function solve({ displayModel }: Part, meshed: Study) {

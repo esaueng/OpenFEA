@@ -19,7 +19,7 @@ export type CadBody = {
 /** `origin` is a point on the axis. */
 export type CadSurface = { kind: "plane" } | { kind: "cylinder"; origin: [number, number, number]; axis: [number, number, number]; radius: number };
 
-export type CadRefusalCode = "not-solid" | "unreadable" | "no-solids" | "too-large" | "unmeasurable" | "untriangulated" | "not-closed" | "unsupported" | "unmeshed" | "no-joining" | "stopped" | "damaged";
+export type CadRefusalCode = "not-solid" | "inside-out" | "mixed-sides" | "unreadable" | "no-solids" | "too-large" | "unmeasurable" | "untriangulated" | "not-closed" | "unsupported" | "unmeshed" | "no-joining" | /** Bodies overlap and could not be joined. */ "overlap" | /** They are not of the same material. This one the app says. */ "materials" | "stopped" | "damaged";
 
 /** The file was not read, or not meshed; nothing of it is returned. */
 export class CadRefusal extends Error {
@@ -60,10 +60,10 @@ export type MeshStepOptions = {
 
 /**
  * Which bodies to mesh, by the place that `readStep` gives them: all without `only`. Each has a mesh of its own in the answer.
- * `fuse` joins those of each group first, or all that touch. The committed `cad.wasm` can not do that and refuses it with `no-joining`.
- * With `share` bodies that touch on a wall have the same nodes and triangles there: all of them, or those of each group among themselves. Of these, bodies that overlap, or touch only along a line or in a point, are refused, and so is a group that is not one piece. Nothing is asked of bodies in different groups or in none, which have nodes of their own.
+ * `fuse` joins those of each group first, or all that touch.
+ * With `share` bodies that touch on a wall have the same nodes and triangles there: all of them, or those of each group among themselves. Where they touch only along a line or in a point nothing connects them, and `lines` of the answer says so. Bodies that overlap are refused, or joined with `"overlapping"` for `fuse`, and a group that is not one piece is refused. Nothing is asked of bodies in different groups or in none, which have nodes of their own.
  */
-export type BodySelection = { only?: readonly number[]; fuse?: "touching" | ReadonlyArray<readonly number[]>; share?: boolean | ReadonlyArray<readonly number[]> };
+export type BodySelection = { only?: readonly number[]; fuse?: "touching" | "overlapping" | ReadonlyArray<readonly number[]>; share?: boolean | ReadonlyArray<readonly number[]> };
 
 /** What became of a size on a face: `docs/architecture/mesher.md` says what each number means. */
 export type FaceSizeMade = { face: number; requestedSize: number; usedSize: number | null; meanEdge: number | null; longestEdge: number | null; unused: "not-finer" | "no-such-face" | "finer-rule" | "not-meshed" | null };
@@ -88,6 +88,10 @@ export type SolidMesh = {
   hiddenFaces?: number[];
   /** Only with `share`: where two bodies touch. Each such triangle is in `triangles` once, after those on the outside of all bodies, and turns counter-clockwise seen from outside the first of the two. */
   walls?: SharedWall[];
+  /** Only with `share`, and only if there are any: bodies that touch along a line or in a point and have no wall in common. They share no nodes there. */
+  lines?: BodyLine[];
+  /** Only with `"overlapping"` for `fuse`, and only if there are any: bodies that were joined, one after the other. */
+  joined?: JoinedBodies[];
   /** The worst shape of an element with its curved edges. */
   minSicn: number;
   /** Set when all elements had to be larger to fit the node limit. Of several bodies that of the one with the largest factor, with the nodes of all. */
@@ -124,6 +128,12 @@ export type SharedWall = {
   triangles: number;
 };
 
+/** Two bodies, as `tetBodies` names them, and a place where they touch. */
+export type BodyLine = { bodies: [number, number]; at: [number, number, number] };
+
+/** The bodies on both sides, by the place that `readStep` gives them, and a place where they overlapped. A side has several when those were joined before. */
+export type JoinedBodies = { bodies: [number[], number[]]; at: [number, number, number] };
+
 /** What a file holds, whether or not its bodies are closed solids. */
 export type StepCheck = {
   solids: number;
@@ -136,6 +146,10 @@ export type StepCheck = {
   /** Faces that the file names without holding all of them. They are in no other count, and a body that lost one is no solid. */
   unreadFaces: number;
   hasSolidWithoutVolume: boolean;
+  /** Solids whose faces all point inwards. A repair turns them round, and the triangles here are turned already. */
+  insideOutSolids: number;
+  /** Solids of which some faces point inwards and others outwards. Nothing tells what they enclose, and no repair does either. */
+  mixedSolids: number;
   /** The triangles of each body, when they were asked for. Bodies that are no solids come last, as one. */
   bodies: Array<Pick<CadBody, "positions" | "indices" | "faceOffsets">>;
 };
@@ -143,7 +157,7 @@ export type StepCheck = {
 type StepMeasures = { solids: number; openEdges: number; looseFaces: number; /** Cubic millimetres, from triangles: up to about 1% low on round parts. Only for comparing before with after. */ volume: number | null; /** Of the box around everything. */ diagonal: number };
 
 /** Why a closed part may not be the one that was meant. */
-export type StepRepairDoubt = "several-new-faces" | "curved-face" | "separate-pieces" | "several-solids" | "unread-faces" | "unplaced-bodies" | "other";
+export type StepRepairDoubt = "several-new-faces" | "curved-face" | "separate-pieces" | "several-solids" | "unread-faces" | "unplaced-bodies" | "turned-solids" | "turned-faces" | "other";
 
 /** A part before and after its gaps were closed. Whether that is good enough is for the caller to say. */
 export type StepRepair = {
@@ -167,9 +181,9 @@ type Exports = {
   cad_mesh_step_with(input: number, length: number, options: number, optionsLength: number): number;
   cad_mesh_arena_with(input: number, length: number, options: number, optionsLength: number): number;
   /** Only when it was compiled with the feature `solids`, as the committed one is. */
-  cad_check_step?(input: number, length: number, bodies: number, faces: number, vertices: number, triangles: number): number;
+  cad_check_step(input: number, length: number, bodies: number, faces: number, vertices: number, triangles: number): number;
   /** Only with the feature `repair`. */
-  cad_repair_step?(input: number, length: number): number;
+  cad_repair_step(input: number, length: number): number;
   cad_free(block: number): void;
 };
 
@@ -186,10 +200,10 @@ export type CadReader = {
   meshStep(content: Uint8Array, options: MeshStepOptions): SolidMesh;
   /** The same for a body of Remus as it is, in the bytes of its `serializeSolids`. Lengths, also those of the options, are in its own unit, and a face has its place in the body as its number. */
   meshArena(content: Uint8Array, options: MeshStepOptions): SolidMesh;
-  /** Whether the bodies of a file are closed solids. A `CadRefusal` says that this reader can not tell, for example because a face got no triangles, and not that the file is bad. Missing when `cad.wasm` was compiled without it. */
-  checkStep?(content: Uint8Array, options: { triangles: boolean }): StepCheck;
-  /** Joins faces that nearly meet and covers openings. A `CadRefusal` says that this reader can not do it, though another may. Missing from the committed `cad.wasm`. */
-  repairStep?(content: Uint8Array): StepRepair;
+  /** Whether the bodies of a file are closed solids. A `CadRefusal` says that this reader can not tell, for example because a face got no triangles, and not that the file is bad. */
+  checkStep(content: Uint8Array, options: { triangles: boolean }): StepCheck;
+  /** Joins faces that nearly meet and covers openings. A `CadRefusal` says that this reader can not do it, though another may. */
+  repairStep(content: Uint8Array): StepRepair;
 };
 
 /** `source` is what `cad.wasm` of this package compiles to, or its bytes. */
@@ -228,14 +242,13 @@ export async function createCadReader(source: WebAssembly.Module | BufferSource)
     [maxBodies, maxFaces, maxVertices, maxTriangles] as const;
 
   const checkStep: CadReader["checkStep"] = (content, { triangles }) =>
-    decodeCheck(answerTo(content, ({ cad_check_step }, input) => cad_check_step!(input, content.byteLength, ...(triangles ? limitsOf({}) : [0, 0, 0, 0] as const))));
+    decodeCheck(answerTo(content, ({ cad_check_step }, input) => cad_check_step(input, content.byteLength, ...(triangles ? limitsOf({}) : [0, 0, 0, 0] as const))));
   const repairStep: CadReader["repairStep"] = (content) =>
-    decodeRepair(answerTo(content, ({ cad_repair_step }, input) => cad_repair_step!(input, content.byteLength)));
-  const calls = new Set(WebAssembly.Module.exports(module).map(({ name }) => name));
+    decodeRepair(answerTo(content, ({ cad_repair_step }, input) => cad_repair_step(input, content.byteLength)));
 
   return {
-    ...(calls.has("cad_check_step") ? { checkStep } : {}),
-    ...(calls.has("cad_repair_step") ? { repairStep } : {}),
+    checkStep,
+    repairStep,
     readStep: (content, options) => decode(answerTo(content, ({ cad_read_step }, input) => cad_read_step(input, content.byteLength, options.chordRatio, options.angle, ...limitsOf(options)))),
     meshStep: (content, options) => mesh("cad_mesh_step", content, options),
     meshArena: (content, options) => mesh("cad_mesh_arena", content, options)
@@ -271,11 +284,13 @@ type MeshHeader = Pick<SolidMesh, "minSicn" | "coarsening" | "stretching" | "str
   hiddenFaces?: number[];
   /** Only with `share`. */
   walls?: SharedWall[];
+  lines?: BodyLine[];
+  joined?: JoinedBodies[];
 };
 
 function decodeMesh(answer: ArrayBuffer): SolidMesh {
   const { header, start } = headerOf<MeshHeader>(answer);
-  const { nodes, tets, triangles, minSicn, coarsening, stretching, straightened, faceSizes = [], faces, bodies, hiddenFaces, walls } = header;
+  const { nodes, tets, triangles, minSicn, coarsening, stretching, straightened, faceSizes = [], faces, bodies, hiddenFaces, walls, lines, joined } = header;
   const tetStart = start + 24 * nodes;
   const triangleStart = tetStart + 40 * tets;
   const faceStart = triangleStart + 24 * triangles;
@@ -286,6 +301,8 @@ function decodeMesh(answer: ArrayBuffer): SolidMesh {
     faces: new Uint32Array(answer, faceStart, triangles),
     ...(bodies && { sources: faces, bodies, tetBodies: new Uint32Array(answer, faceStart + 4 * triangles, tets), hiddenFaces }),
     ...(walls && { walls }),
+    ...(lines && { lines }),
+    ...(joined && { joined }),
     minSicn, coarsening, stretching, straightened, faceSizes
   };
 }

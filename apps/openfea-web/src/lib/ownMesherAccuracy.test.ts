@@ -1,29 +1,22 @@
 // Whoever changes nothing gets a mesh by our own mesher that is about as exact
 // as the one by Gmsh was. Two thin parts, held on their largest face and pushed
 // on the face furthest from it, against the value that both meshers settle on.
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { geometrySourceForStudy } from "@openfea/core-adapter";
+import { describe, expect, it, vi } from "vitest";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
-import * as intake from "@openfea/mesh-intake";
+import { generateBoxWithBoreStep } from "@openfea/mesh-intake/gmsh";
 import { StudySchema, type DisplayModel, type MeshQuality, type ResultField, type Study } from "@openfea/schema";
 import type { SolverSurfaceMesh } from "@openfea/core";
 import { generateLongBarStep } from "../../../../libs/openfea-mesh-intake/src/stepFixtures";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { stepFaceRegistryFromBase64 } from "../stepFaces";
-import { loadCadReaderFromDisk } from "../testing/cadReader";
-import { runMeshOperation } from "../workers/meshOperations";
-import type { MeshWorkerPayloads } from "../workers/meshProtocol";
-import { generateWasmMeshForStudy } from "./wasmMeshing";
-
-const { asked } = vi.hoisted(() => ({ asked: { own: true } }));
+import { meshBy } from "../testing/twoMeshers";
+import type { MesherName } from "../workers/meshProtocol";
 
 vi.stubGlobal("Worker", class {});
-vi.mock("../workers/meshWorkerClient", () => ({
-  // Without the file of our mesher it refuses, and Gmsh is asked as in the app.
-  meshStepFileInWorker: (payload: MeshWorkerPayloads["meshStepFile"]) =>
-    runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, asked.own ? loadCadReaderFromDisk : undefined),
-  cancelMeshWork: () => {}
-}));
+vi.mock("../workers/meshWorkerClient", async () => {
+  const { meshHere } = await import("../testing/twoMeshers");
+  return { meshStepFileInWorker: meshHere, cancelMeshWork: () => {} };
+});
 vi.mock("../workers/stepDisplayWorkerClient", () => ({
   readStepFileInDisplayWorker: async (content: Uint8Array) => {
     const { default: occtimportjs } = await import("occt-import-js");
@@ -53,11 +46,10 @@ async function partOf(step: string) {
 }
 
 /** How far the loaded face moves along the load, in mm: twice the work of the load over the load. */
-async function movedAt({ study, displayModel, pushed }: Awaited<ReturnType<typeof partOf>>, preset: MeshQuality, mesher: "wasm_openfea" | "wasm_gmsh") {
-  asked.own = mesher === "wasm_openfea";
+async function movedAt({ study, displayModel, pushed }: Awaited<ReturnType<typeof partOf>>, preset: MeshQuality, mesher: MesherName) {
   const asking = study(preset);
-  const { study: meshed } = (await generateWasmMeshForStudy({ study: asking, displayModel, geometry: geometrySourceForStudy(asking, displayModel) }))!;
-  expect(meshed.meshSettings.summary!.source).toBe(mesher);
+  const { study: meshed } = await meshBy(mesher, { displayModel }, asking);
+  expect(meshed.meshSettings.summary!.source).toBe(`wasm_${mesher}`);
   const outcome = trySolveOpenFeaCoreStudy({ study: meshed, runId: "run-1", displayModel });
   if (!outcome.ok) throw new Error(outcome.reason);
   const { nodeMap } = outcome.result.surfaceMesh as SolverSurfaceMesh;
@@ -73,8 +65,6 @@ async function movedAt({ study, displayModel, pushed }: Awaited<ReturnType<typeo
   return moved / area;
 }
 
-beforeEach(() => { asked.own = true; });
-
 /** In mm, on meshes of 49,000 to 115,000 nodes. Those by ours and by Gmsh agree within 0.2%. */
 const CONVERGED = { bar: 0.0003611, plate: 0.00000834 };
 
@@ -82,12 +72,12 @@ describe("the size asked of our own mesher", { timeout: 180_000 }, () => {
   it.each<[string, () => Promise<string>, keyof typeof CONVERGED, MeshQuality]>([
     ["a bar of 300x3x3 mm", generateLongBarStep, "bar", "coarse"],
     ["a bar of 300x3x3 mm", generateLongBarStep, "bar", "medium"],
-    ["a plate of 120x60x6 mm with a hole", () => intake.generateBoxWithBoreStep({ x: 120, y: 60, z: 6, boreDiameter: 20 }), "plate", "coarse"],
-    ["a plate of 120x60x6 mm with a hole", () => intake.generateBoxWithBoreStep({ x: 120, y: 60, z: 6, boreDiameter: 20 }), "plate", "medium"]
+    ["a plate of 120x60x6 mm with a hole", () => generateBoxWithBoreStep({ x: 120, y: 60, z: 6, boreDiameter: 20 }), "plate", "coarse"],
+    ["a plate of 120x60x6 mm with a hole", () => generateBoxWithBoreStep({ x: 120, y: 60, z: 6, boreDiameter: 20 }), "plate", "medium"]
   ])("makes %s as exact as Gmsh does", async (_, make, name, preset) => {
     const part = await partOf(await make());
-    const errorOf = async (mesher: "wasm_openfea" | "wasm_gmsh") => Math.abs(await movedAt(part, preset, mesher) / CONVERGED[name] - 1);
-    const [ours, gmsh] = [await errorOf("wasm_openfea"), await errorOf("wasm_gmsh")];
+    const errorOf = async (mesher: MesherName) => Math.abs(await movedAt(part, preset, mesher) / CONVERGED[name] - 1);
+    const [ours, gmsh] = [await errorOf("openfea"), await errorOf("gmsh")];
     expect(ours).toBeLessThan(gmsh + 0.02);
   });
 });

@@ -10,7 +10,7 @@ use openfea_cad::mesh::BodyMesh;
 use openfea_mesher::{Outcome as Applied, Straightened, Unused};
 use qualification::{
     check, check_pieces, faults_of, judge, mesh, mesh_together, read_lists, read_part, run_all,
-    thread_count, tries, Expected, List, Outcome, Part, Pieces, Row, Source,
+    thread_count, tries, Expected, List, Open, Outcome, Part, Pieces, Row, Source,
 };
 use std::collections::BTreeMap;
 
@@ -555,6 +555,12 @@ fn an_open_part_is_followed_by_size() {
     let mut list = list();
     let (_, bodies) = read_lists();
     let name = "loft-square-to-round";
+    // No part of the list is open now, so make one so.
+    part(&mut list, name).not_meshed_yet = Some(Open {
+        sizes: ["medium", "fine"].map(String::from).into(),
+        refusal: "the surface mesh is not usable".into(),
+        cause: "an example".into(),
+    });
     let refused = || Outcome::Refused(REFUSAL.into());
     let only = [name.to_owned()];
     // Fine comes before medium.

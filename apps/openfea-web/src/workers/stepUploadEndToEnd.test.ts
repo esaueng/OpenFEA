@@ -10,10 +10,10 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { isStructuralResultSummary } from "@openfea/schema";
 import {
   attributeFacetsToStepFaces,
-  meshStepToMshV2,
   parseGmshMeshToCoreVolumeMesh,
   type CoreVolumeMeshArtifact
 } from "@openfea/mesh-intake";
+import { meshStepToMshV2 } from "@openfea/mesh-intake/gmsh";
 import type { DisplayModel, Study } from "@openfea/schema";
 import { StudySchema } from "@openfea/schema";
 import { buildOpenFeaCoreModelForStudy, hasActualCoreVolumeMesh, openFeaCoreEligibility, type SelectionMappingDiagnostic } from "@openfea/core-adapter";

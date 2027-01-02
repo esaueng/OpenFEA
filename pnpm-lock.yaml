@@ -192,9 +192,6 @@ importers:
 
   libs/openfea-mesh-intake:
     dependencies:
-      '@loumalouomega/gmsh-wasm':
-        specifier: 0.4.0
-        version: 0.4.0
       '@openfea/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -205,6 +202,9 @@ importers:
         specifier: workspace:*
         version: link:../openfea-solve-pipeline
     devDependencies:
+      '@loumalouomega/gmsh-wasm':
+        specifier: 0.4.0
+        version: 0.4.0
       '@openfea/core-adapter':
         specifier: workspace:*
         version: link:../openfea-core-adapter
