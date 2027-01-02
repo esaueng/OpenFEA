@@ -1,9 +1,11 @@
-// Which mesher makes the mesh of a STEP part, and what is kept and said about it.
+// The mesh of a STEP part: what is asked of the mesher, and what is kept and said
+// about the mesh, or about why there is none.
 // The worker is replaced: its answers are what the test gives, or a real mesh.
 import { readFileSync } from "node:fs";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CadRefusal } from "@openfea/cad";
 import * as intake from "@openfea/mesh-intake";
+import { generateBoxWithBoreStep } from "@openfea/mesh-intake/gmsh";
 import { StudySchema, type DisplayModel, type MeshMaker, type Project, type Study } from "@openfea/schema";
 import { runInputsSignature } from "../state/runInputs";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
@@ -17,15 +19,14 @@ import { cancelWasmMeshing, generateWasmMeshForStudy, type WasmMeshPhaseProgress
 type StepPayload = MeshWorkerPayloads["meshStepFile"];
 type Answer = (payload: StepPayload) => Promise<MeshWorkerResults["meshStepFile"]>;
 
-const { answers, requests, payloads, makers } = vi.hoisted(() => ({ answers: { own: null as Answer | null }, requests: [] as string[], payloads: [] as StepPayload[], makers: [] as MeshMaker[] }));
+const { answers, payloads, makers } = vi.hoisted(() => ({ answers: { own: null as Answer | null }, payloads: [] as StepPayload[], makers: [] as MeshMaker[] }));
 
 vi.stubGlobal("Worker", class {});
 vi.mock("../analytics", () => ({ countMeshMaker: (maker: MeshMaker) => makers.push(maker) }));
 vi.mock("../workers/meshWorkerClient", () => ({
   meshStepFileInWorker: (payload: StepPayload, onProgress?: (progress: { phase: MeshWorkerPhase }) => void) => {
-    requests.push(payload.ownMesher ? "openfea" : "gmsh");
     payloads.push(payload);
-    if (payload.ownMesher && answers.own) return answers.own(payload);
+    if (answers.own) return answers.own(payload);
     return runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, (phase) => onProgress?.({ phase }), loadCadReaderFromDisk);
   },
   cancelMeshWork: () => {}
@@ -74,14 +75,14 @@ async function meshStudy(part: Part, change: Partial<Study> = {}) {
   return { study: result!.study, log, phases };
 }
 
-const GMSH_IS_NAMED = /^Gmsh makes this mesh, because /;
+/** The size asked of the mesher, at most so large and no smaller than that. */
+const sizesAsked = () => payloads.map(({ ownMesher: { sizeMm, minSizeMm } }) => [sizeMm, minSizeMm]);
 
 beforeAll(async () => {
   block = await partOf(readFileSync(new URL("../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step", import.meta.url), "utf8"));
 }, 60_000);
 beforeEach(() => {
   answers.own = null;
-  requests.length = 0;
   payloads.length = 0;
   makers.length = 0;
 });
@@ -89,7 +90,6 @@ beforeEach(() => {
 describe("the mesh of a STEP part", { timeout: 120_000 }, () => {
   it("comes from our own mesher, which says what it is doing", async () => {
     const { summary, meshRef, log, phases } = await mesh(block);
-    expect(requests).toEqual(["openfea"]);
     expect(summary).toMatchObject({ source: "wasm_openfea", mesher: { name: "openfea" }, warnings: [] });
     expect(summary.mesher).not.toHaveProperty("reason");
     expect(makers).toEqual([{ name: "openfea" }]);
@@ -98,31 +98,23 @@ describe("the mesh of a STEP part", { timeout: 120_000 }, () => {
     expect(phases.map(({ phaseIndex, phaseCount }) => `${phaseIndex + 1}/${phaseCount}`)).toEqual(["1/4", "2/4", "3/4", "4/4"]);
   });
 
-  it.each<[string, () => unknown, { code: string; message: string }]>([
-    ["refuses the part", () => new CadRefusal("unmeshed", "face 3 has no mesh."), { code: "unmeshed", message: "ours gave none: face 3 has no mesh" }],
-    ["makes almost flat elements", () => new intake.MeshQualityError("The worst element is almost flat."), { code: "flat-elements", message: "the worst element of ours is almost flat" }],
-    ["runs out of time", () => Object.assign(new Error("It took too long."), { name: "AbortError", code: "timeout" }), { code: "timeout", message: "ours gave none: It took too long" }],
-    ["breaks down", () => new WebAssembly.RuntimeError("unreachable"), { code: "stopped", message: "ours gave none: unreachable" }]
-  ])("comes from Gmsh when ours %s, and the reason is kept", async (_, error, reason) => {
+  it.each<[string, () => unknown, object]>([
+    ["refuses the part", () => new CadRefusal("unmeshed", "face 3 has no mesh."), { code: "unmeshed", message: "The part could not be meshed: face 3 has no mesh. Try a finer or a coarser mesh, or take small details off the part." }],
+    ["makes almost flat elements", () => new intake.MeshQualityError("The worst element is almost flat."), { name: "MeshQualityError", message: "The worst element is almost flat." }],
+    ["runs out of time", () => Object.assign(new Error("It took too long."), { name: "AbortError", code: "timeout" }), { code: "timeout", message: "It took too long." }],
+    ["breaks down", () => new WebAssembly.RuntimeError("unreachable"), { code: "stopped", message: "The mesher broke down on this part. Try a finer or a coarser mesh." }]
+  ])("is none when the mesher %s, and the user is told why", async (_, error, told) => {
     answers.own = () => Promise.reject(error());
-    const { summary, log } = await mesh(block);
-    expect(requests).toEqual(["openfea", "gmsh"]);
-    expect(summary).toMatchObject({ source: "wasm_gmsh", mesher: { name: "gmsh", reason } });
-    expect(makers).toEqual([summary.mesher]);
-    expect(log).toContain(`Gmsh makes this mesh, because ${reason.message}.`);
-    expect(summary.warnings).toEqual([]);
+    await expect(mesh(block)).rejects.toMatchObject(told);
+    expect(payloads).toHaveLength(1);
+    expect(makers).toEqual([]);
   });
 
-  it("is asked of each mesher at its own size for a preset, and at the size that was typed", async () => {
-    answers.own = () => Promise.reject(new CadRefusal("unmeshed", "face 3 has no mesh."));
+  it("is made at nine tenths of the size of the preset, and says which size that was", async () => {
     const { summary } = await mesh(block, { meshSettings: { preset: "medium", status: "not_started" } });
-    const [ours, gmsh] = payloads;
     // The part is 60x40x20 mm: a twentieth of its diagonal, and nine tenths of that.
-    expect(gmsh).toMatchObject({ meshSizeMm: 3.74 });
-    expect(gmsh!.ownMesher).toBeUndefined();
-    expect(ours!.ownMesher!.sizeMm).toBe(3.37);
-    expect(ours!.ownMesher!.minSizeMm).toBeCloseTo(0.2 * 3.74, 12);
-    expect(summary.density).toMatchObject({ requestedMeshSizeMm: 3.74, actualMeshSizeMm: 3.74 });
+    expect(sizesAsked()).toEqual([[3.37, expect.closeTo(0.2 * 3.74, 12)]]);
+    expect(summary.density).toMatchObject({ requestedMeshSizeMm: 3.37, actualMeshSizeMm: 3.37 });
   });
 
   it("is made at the size that was typed, up to the largest one, and says which it was", async () => {
@@ -133,81 +125,56 @@ describe("the mesh of a STEP part", { timeout: 120_000 }, () => {
     // A project can hold a larger one.
     expect(await at(8)).toMatchObject({ requestedMeshSizeMm: 8, actualMeshSizeMm: 7.48 });
     expect(payloads[1]!.ownMesher).toMatchObject({ sizeMm: 7.48, minSizeMm: expect.closeTo(1.496, 12) });
-    answers.own = () => Promise.reject(new CadRefusal("unmeshed", "face 3 has no mesh."));
-    expect(await at(8)).toMatchObject({ requestedMeshSizeMm: 8, actualMeshSizeMm: expect.closeTo(7.483, 3) });
-    expect(payloads[3]).toMatchObject({ meshSizeMm: 8 });
-    expect(requests).toEqual(["openfea", "openfea", "openfea", "gmsh"]);
   });
 
-  it("says when our elements are as large as the thinnest wall is thick", async () => {
-    const plate = await partOf(await intake.generateBoxWithBoreStep({ x: 60, y: 40, z: 4, boreDiameter: 10 }));
+  it("says when the elements are as large as the thinnest wall is thick", async () => {
+    const plate = await partOf(await generateBoxWithBoreStep({ x: 60, y: 40, z: 4, boreDiameter: 10 }));
     const notesAt = async (targetSizeMm: number) => (await mesh(plate, { meshSettings: { preset: "medium", status: "not_started", targetSizeMm } })).summary.warnings;
     expect(await notesAt(4)).toEqual(["The thinnest walls (about 4 mm) get one layer of 4 mm elements. Use a finer preset or local sizes where a load or support acts on them or their bending stress matters."]);
     expect(await notesAt(3)).toEqual([]);
-    // Gmsh keeps the limit it had.
-    answers.own = () => Promise.reject(new CadRefusal("unmeshed", "face 3 has no mesh."));
-    expect(await notesAt(4)).toEqual([]);
-    expect(requests).toEqual(["openfea", "openfea", "openfea", "gmsh"]);
   });
 
-  it("is another one to the results when Gmsh makes it at the same settings", async () => {
-    const plate = await partOf(await intake.generateBoxWithBoreStep({ x: 60, y: 40, z: 4, boreDiameter: 10 }));
+  it("is the same one to the results when it is made again at the same settings", async () => {
     const project = { studies: [], geometryFiles: [] } as Pick<Project, "studies" | "geometryFiles">;
-    const signatureNow = async () => runInputsSignature(project, (await meshStudy(plate, { meshSettings: { preset: "medium", status: "not_started", targetSizeMm: 4 } })).study, plate.displayModel);
-    const solved = await signatureNow();
-    expect(await signatureNow()).toBe(solved);
-    answers.own = () => Promise.reject(Object.assign(new Error("It took too long."), { name: "AbortError", code: "timeout" }));
-    expect(await signatureNow()).not.toBe(solved);
-    expect(requests).toEqual(["openfea", "openfea", "openfea", "gmsh"]);
+    const signatureOf = async (targetSizeMm: number) => runInputsSignature(project, (await meshStudy(block, { meshSettings: { preset: "medium", status: "not_started", targetSizeMm } })).study, block.displayModel);
+    const solved = await signatureOf(7);
+    expect(await signatureOf(7)).toBe(solved);
+    expect(await signatureOf(6)).not.toBe(solved);
   });
 
-  it("comes from Gmsh at once for a part in metres", async () => {
-    const { summary } = await mesh({ ...block, displayModel: { ...block.displayModel, dimensions: { x: 60, y: 40, z: 20, units: "m" } } }, { meshSettings: { preset: "medium", status: "not_started" } });
-    expect(requests).toEqual(["gmsh"]);
-    expect(summary).toMatchObject({ mesher: { name: "gmsh", reason: { code: "units" } }, density: { requestedMeshSizeMm: 3.74 } });
-  });
-
-  it("is not asked of Gmsh once the user has stopped it", async () => {
+  it("is none once the user has stopped it", async () => {
     answers.own = () => Promise.reject(Object.assign(new Error("Mesh generation stopped."), { name: "AbortError" }));
     await expect(mesh(block)).rejects.toMatchObject({ name: "AbortError" });
-    expect(requests).toEqual(["openfea"]);
   });
 
-  it("is not asked of Gmsh when it was stopped just as ours refused", async () => {
+  it("is stopped, not refused, when the user stopped it just as the mesher refused", async () => {
     answers.own = () => {
       cancelWasmMeshing();
       return Promise.reject(new CadRefusal("unmeshed", "face 3 has no mesh."));
     };
-    await expect(mesh(block)).rejects.toMatchObject({ name: "AbortError" });
-    expect(requests).toEqual(["openfea"]);
+    await expect(mesh(block)).rejects.toMatchObject({ name: "AbortError", message: "Mesh generation stopped." });
   });
 
-  it("has the sizes on faces that ours was given, and says which it could not use", async () => {
+  it("has the sizes on faces that were asked for, and says which it could not use", async () => {
     const { meshLocalSizeForFace } = await import("../meshLocalSizing");
     const bore = block.registry.faces.find(({ cylinder }) => cylinder?.interior)!;
     const end = block.registry.faces.find(({ centroid }) => centroid[0] === 0)!;
     const rules = [meshLocalSizeForFace({ id: bore.faceId, label: "Bore" }, 2, block.registry, "size-1"), meshLocalSizeForFace({ id: end.faceId, label: "End" }, 9, block.registry, "size-2"), { ...meshLocalSizeForFace({ id: end.faceId, label: "Lost" }, 2, block.registry, "size-3"), faceId: "step-face-99", fingerprint: "" }];
     const plain = await mesh(block);
-    const { summary, log } = await mesh(block, { meshSettings: { preset: "medium", status: "not_started", targetSizeMm: 7, localSizing: rules } });
-    expect(requests).toEqual(["openfea", "openfea"]);
-    expect(summary.mesher).toEqual({ name: "openfea" });
+    const { summary } = await mesh(block, { meshSettings: { preset: "medium", status: "not_started", targetSizeMm: 7, localSizing: rules } });
     expect(summary.nodes).toBeGreaterThan(1.5 * plain.summary.nodes!);
     expect(summary.density!.localSizing).toMatchObject({ requested: 3, applied: [{ id: "size-1", faceId: bore.faceId, sizeMm: 2 }] });
     expect(summary.warnings).toEqual([
       "Local size on Lost was not applied: the face is not on this part. Pick the face again.",
       "Local size on End was not applied: it is not finer than the element size of the rest of the part."
     ]);
-    expect(log.some((line) => GMSH_IS_NAMED.test(line))).toBe(false);
   });
 
-  it("is one piece of bodies that touch, and comes from Gmsh where they overlap", async () => {
+  it("is one piece of bodies that touch, and none where they overlap", async () => {
     const joined = await mesh(await partOf(await generateTouchingTBarStep()));
     expect(joined.summary).toMatchObject({ mesher: { name: "openfea" }, warnings: ["The STEP file contains 2 solid bodies that touch. They were meshed as one piece."] });
     expect(payloads[0]!.ownMesher!.bodies).toEqual({ faceCounts: [7, 6], share: true });
-    const overlapping = await mesh(await partOf(await generateOverlappingTBarStep()));
-    expect(requests).toEqual(["openfea", "openfea", "gmsh"]);
-    expect(overlapping.summary.mesher).toMatchObject({ name: "gmsh", reason: { code: "unsupported", message: expect.stringContaining("they overlap") } });
-    expect(overlapping.log.filter((line) => GMSH_IS_NAMED.test(line))).toHaveLength(1);
+    await expect(mesh(await partOf(await generateOverlappingTBarStep()))).rejects.toThrow(/^This part cannot be meshed here: bodies 1 and 2: they overlap/);
   });
 
   it("says that longer elements change the results, where they do", async () => {

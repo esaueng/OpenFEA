@@ -3,7 +3,8 @@
 // is exercised by `pnpm test` before the headless-Chrome run.
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
-import { meshStepToMshV2, parseGmshMeshToCoreVolumeMesh } from "@openfea/mesh-intake";
+import { parseGmshMeshToCoreVolumeMesh } from "@openfea/mesh-intake";
+import { meshStepToMshV2 } from "@openfea/mesh-intake/gmsh";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
 import { buildStepFaceRegistry, type StepFaceRegistry } from "../stepFaces";
 import { meshLocalSizeForFace, planMeshLocalSizing } from "../meshLocalSizing";

@@ -16,7 +16,7 @@ test.each([
 ])("keeps a repaired part that is %s, and says so", async (_, doubts, message) => {
   vi.stubGlobal("Worker", class {});
   inspect.mockResolvedValue({ inspection: { ...SOLID, status: "open_shell", volumeCount: 0, orphanSurfaceCount: 4, issue: "no_solid_volume" } });
-  repair.mockResolvedValue({ stepContent: new TextEncoder().encode("closed"), inspection: SOLID, repair: { ...REPORT, ...(doubts ? { doubts } : {}) }, answeredBy: { name: "openfea" } });
+  repair.mockResolvedValue({ stepContent: new TextEncoder().encode("closed"), inspection: SOLID, repair: { ...REPORT, ...(doubts ? { doubts } : {}) } });
   const { project } = await uploadModel(bracketDemoProject.id, new File(["open"], "open.step"), bracketDemoProject);
   const closed = await repairUploadedStepModel(project.id, project);
   expect(closed.message).toContain(message);

@@ -1,4 +1,4 @@
-// Typed protocol for the in-browser meshing worker, with our own mesher and gmsh-wasm (plan A-M1 spike).
+// Typed protocol for the in-browser meshing worker (plan A-M1).
 // Mirrors the request/response conventions of performanceProtocol.ts and adds
 // phase-based progress messages plus a transferable packed mesh artifact
 // (Float64Array coordinates + Uint32Array connectivity + JSON metadata).
@@ -7,12 +7,8 @@ import type {
   FacetAttributionReport,
   LocalSizeTarget,
   LocalSizingReport,
-  MeshAttemptContext,
   MeshBudgetCoarsening,
-  MeshPhase,
-  MeshTimings,
   StepBodyIdentity,
-  StepBodyShape,
   StepAttributionTessellation,
   StepGeometryInspection,
   StepGeometryRepairReport,
@@ -20,12 +16,11 @@ import type {
 } from "@openfea/mesh-intake";
 import type { MeshQualityMetricsSummary } from "@openfea/core";
 import type { SolidMesh } from "@openfea/cad";
-import type { MeshMaker } from "@openfea/schema";
-import type { StudySolver } from "@openfea/solve-pipeline/limits";
 
-/** Our own mesher does all of its work in one call, which is the phase "mesh". */
-export type MeshWorkerPhase = MeshPhase | "mesh" | "parse";
+/** The mesher does all of its work in one call, which is the phase "mesh". */
+export type MeshWorkerPhase = "load" | "import" | "mesh" | "parse";
 
+/** Who made a mesh. Gmsh only made those that a project already has. */
 export type MesherName = "openfea" | "gmsh";
 
 /** What our mesher does with the bodies of a file. They are numbered as the project counts them, from zero. */
@@ -42,9 +37,8 @@ export type MeshWorkerPayloads = {
   meshStepFile: {
     /** UTF-8 encoded STEP file content (transferable). */
     stepContent: ArrayBuffer;
-    /** Set to mesh with our own mesher, which refuses what it can not do. Without it Gmsh meshes. */
-    ownMesher?: {
-      /** The size asked for, but no larger than Gmsh would make the elements. */
+    ownMesher: {
+      /** The size asked for, but no larger than the largest one for the part. */
       sizeMm: number;
       /** The least size around tight radii. */
       minSizeMm: number;
@@ -57,16 +51,8 @@ export type MeshWorkerPayloads = {
     };
     elementOrder?: 1 | 2;
     units?: "mm" | "m";
-    meshSizeMm?: number;
     /** Elements around a full circle on curved faces. */
     curvatureSegments?: number;
-    /** What will solve the mesh. It decides how many nodes there may be. */
-    solver?: StudySolver;
-    /** Bounds of STEP bodies that participate structurally; disconnected payload/visual bodies are removed before meshing. */
-    structuralBodies?: StepBodyShape[];
-    /** Exact connected groups selected by pairwise Boolean-fuse assembly connections. */
-    fuseBodyGroups?: StepBodyShape[][];
-    preservePartIdentity?: boolean;
     /** Per-body materials (plan 036 R1.3): name each meshed volume after its source body. */
     bodyIdentities?: StepBodyIdentity[];
     /**
@@ -82,7 +68,7 @@ export type MeshWorkerPayloads = {
   inspectStepFile: {
     /** UTF-8 encoded STEP file content (transferable). */
     stepContent: ArrayBuffer;
-    /** Retain the generated 2D mesh when the caller needs a preview fallback. */
+    /** Gives the triangles of each face too, for a caller that shows them. */
     includeSurfacePreview?: boolean;
   };
   repairStepFile: {
@@ -93,8 +79,8 @@ export type MeshWorkerPayloads = {
 
 /**
  * The mesh crosses the worker boundary as two transferable typed arrays plus a
- * JSON string for everything irregular (surface facets/sets, metadata). The
- * gmsh-wasm pipeline always produces a single element type per mesh.
+ * JSON string for everything irregular (surface facets/sets, metadata). A mesh
+ * has a single element type.
  */
 export type PackedCoreVolumeMeshArtifact = {
   coordinates: Float64Array;
@@ -119,55 +105,31 @@ export type BudgetCoarsening = Omit<MeshBudgetCoarsening, "requestedNodeCount"> 
 export type MeshWorkerResults = {
   meshStepFile: {
     packed: PackedCoreVolumeMeshArtifact;
-    timings: MeshTimings;
     totalMs: number;
     mesher: MesherName;
-    /** Which way of Gmsh gave the mesh. */
-    algorithm3D?: "delaunay" | "frontal";
-    /** Present when our mesher made the elements longer along straight pieces to fit the node limit. */
+    /** Present when the mesher made the elements longer along straight pieces to fit the node limit. */
     stretching?: Omit<NonNullable<SolidMesh["stretching"]>, "runs">;
     /** Display-only element-quality summary of the packed (solved) mesh; absent when it could not be computed. */
     qualityMetrics?: MeshQualityMetricsSummary;
-    /** Tet10 mid-side node placement: gmsh's curved default, or straight edges where curving inverts elements. */
-    elevation?: "curved" | "partly_straight" | "straight_edge";
+    /** Whether the middle nodes lie on curved faces, or some edges stayed straight because an element would turn inside out. */
+    elevation?: "curved" | "partly_straight";
     /** Edges kept straight by "partly_straight". */
     straightenedEdgeCount?: number;
-    /** Present when gmsh's Netgen optimizer repaired a sliver tail in the linear mesh. */
-    optimizer?: "netgen";
-    /** Present when the mesh was automatically re-meshed at a nearby size to clear the quality floor. */
-    qualityRefinement?: {
-      requestedMeshSizeMm: number;
-      usedMeshSizeMm: number;
-      triedMeshSizesMm: number[];
-      direction: "finer" | "coarser";
-    };
-    /** Present when bounded OCC healing + MeshAdapt recovered a safe mesh. */
-    qualityRepair?: {
-      method: "occ_heal_meshadapt";
-      requestedMeshSizeMm: number;
-      usedMeshSizeMm: number;
-      triedMeshSizesMm: number[];
-    };
-    /** Present when open/invalid STEP boundaries were healed before meshing. */
-    geometryRepair?: StepGeometryRepairReport;
-    /** Present when several touching/overlapping STEP solids were fused into fewer volumes before meshing. */
+    /** Present when several bodies were made fewer pieces. */
     multiBodyFusion?: { inputVolumeCount: number; fusedVolumeCount: number };
     /** Present when larger elements than requested were used to stay within the solver's DOF budget. */
     budgetCoarsening?: BudgetCoarsening;
     /** Facet->B-rep-face attribution report (present when the request carried attribution inputs). */
     attribution?: FacetAttributionReport;
-    /** Which local size rules reached which gmsh surfaces (present when the request carried localSizing). */
+    /** Which local size rules reached which faces (present when the request carried localSizing). */
     localSizing?: LocalSizingReport;
   };
   inspectStepFile: {
-    /** Who answered, and why it was Gmsh. It is not kept in the project. */
-    answeredBy: MeshMaker;
     inspection: StepGeometryInspection;
-    /** Surface tessellation retained from topology inspection for preview fallback. */
+    /** The triangles of each face, if they were asked for. */
     surfacePreview?: StepSurfacePreview;
   };
   repairStepFile: {
-    answeredBy: MeshMaker;
     stepContent: Uint8Array;
     inspection: StepGeometryInspection;
     repair: StepGeometryRepairReport;
@@ -198,8 +160,6 @@ export type MeshWorkerProgress = {
   kind: "progress";
   phase: MeshWorkerPhase;
   elapsedMs: number;
-  /** Robustness-ladder attempt this phase belongs to (size/algorithm retries, quality repair). */
-  attempt?: MeshAttemptContext;
 };
 
 export type MeshWorkerSuccess<Operation extends MeshWorkerOperation = MeshWorkerOperation> = {

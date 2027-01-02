@@ -1,7 +1,6 @@
 // Meshes the bodies of a STEP file with our own mesher (docs/architecture/mesher.md)
-// and hands the mesh to the intake that Gmsh's meshes go through, with the same
-// quality gate. Throws when it can not, or can not tell which face is which;
-// wasmMeshing.ts then asks for a mesh by Gmsh.
+// and hands the mesh to the intake, with its quality gate. Throws when it can
+// not, or can not tell which face is which.
 import { CadRefusal, type CadReader, type SolidMesh } from "@openfea/cad";
 import { displayMeshOf, stepFacePlaces, type DisplayMesh, type FacePlaces } from "@openfea/cad/agreement";
 import type { CoreVolumeMeshArtifact, FacetAttributionReport, LocalSizeTarget, LocalSizingReport, StepAttributionTessellation } from "@openfea/mesh-intake";
@@ -16,13 +15,12 @@ export type OwnMesh = {
   mesh: SolidMesh;
   attribution: FacetAttributionReport;
   localSizing?: LocalSizingReport;
-  /** Set when bodies were made one piece without materials of their own, as the report of a union by Gmsh is. */
+  /** Set when bodies were made one piece without materials of their own. */
   multiBodyFusion?: MeshWorkerResults["meshStepFile"]["multiBodyFusion"];
 };
 
 export function meshWithOwnMesher(intake: Intake, reader: CadReader, payload: Payload, onPhase: (phase: MeshWorkerPhase) => void): OwnMesh {
   const { ownMesher, elementOrder = 2 } = payload;
-  if (!ownMesher) throw new CadRefusal("unsupported", "the faces of the part are not known");
   const content = new Uint8Array(payload.stepContent);
 
   onPhase("import");
@@ -65,7 +63,7 @@ type Part = {
 };
 
 function partOf(reader: CadReader, content: Uint8Array, { ownMesher, attribution: shown, bodyIdentities }: Payload): Part {
-  const { faceIds: known, bodies } = ownMesher!;
+  const { faceIds: known, bodies } = ownMesher;
   if (!known && !shown) throw new CadRefusal("unsupported", "the faces of the part are not known");
   const names = known ?? shown!.faceIds;
   const faceCounts = bodies?.faceCounts ?? [names.length];
@@ -216,7 +214,7 @@ function displayMeshesOf({ positions, indices, triangleFaceIndex, faceIds }: Ste
   });
 }
 
-/** What became of each size on a face, as Gmsh's path reports it: with the size that was used, which to fit the node limit can be larger than the one asked for. */
+/** What became of each size on a face, with the size that was used, which to fit the node limit can be larger than the one asked for. */
 function localSizingOf(intake: Intake, { faceSizes }: SolidMesh, targets: readonly LocalSizeTarget[], globalSize: number): LocalSizingReport {
   const report: LocalSizingReport = { globalSize, growthRate: intake.LOCAL_MESH_SIZE_GROWTH_RATE, applied: [], unmatched: [] };
   // Bodies that share no nodes are made coarser each on its own.
@@ -231,7 +229,7 @@ function localSizingOf(intake: Intake, { faceSizes }: SolidMesh, targets: readon
 }
 
 function fusionOf({ bodies, walls }: SolidMesh, { ownMesher, bodyIdentities }: Payload): OwnMesh["multiBodyFusion"] {
-  const share = ownMesher?.bodies?.share;
+  const share = ownMesher.bodies?.share;
   // With materials of their own all stay bodies, and nobody is told that they hang together.
   if (!share || !bodies || !walls || (share === true && bodyIdentities)) return undefined;
   const piece = new Map(bodies.map(({ bodies: [body] }) => [body!, body!]));

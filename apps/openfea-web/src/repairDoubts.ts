@@ -3,6 +3,9 @@ import type { StepRepairDoubt } from "@openfea/cad";
 
 export const REPAIRED_PART_NOTE = "The gaps of this part were closed here. Compare its shape with the real one before you rely on the results.";
 
+/** What the check could not judge can still be meshed and solved. */
+export const UNCHECKED_PART_NOTE = "Whether this part is a closed solid could not be checked. You can go on, but compare its shape with the real one before you rely on the results.";
+
 const SENTENCES: Record<StepRepairDoubt, string> = {
   "several-new-faces": "More than one face was missing, and the new ones are a guess.",
   "curved-face": "A new face is curved, and the real one may have another shape.",

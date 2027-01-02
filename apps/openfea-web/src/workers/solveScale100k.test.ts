@@ -11,9 +11,9 @@ import { describe, expect, it } from "vitest";
 import { isStructuralResultSummary } from "@openfea/schema";
 import {
   attributeFacetsToStepFaces,
-  meshStepToMshV2,
   parseGmshMeshToCoreVolumeMesh
 } from "@openfea/mesh-intake";
+import { meshStepToMshV2 } from "@openfea/mesh-intake/gmsh";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { buildStepFaceRegistry, stepAttributionForRegistry } from "../stepFaces";

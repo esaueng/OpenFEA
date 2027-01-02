@@ -1,4 +1,4 @@
-import { configureGmshWasmModuleOptions } from "@openfea/mesh-intake";
+import { configureGmshWasmModuleOptions } from "@openfea/mesh-intake/gmsh";
 import type { OcctImportOptions } from "occt-import-js";
 import occtWasmUrl from "occt-import-js/dist/occt-import-js.wasm?url";
 import { gmshWasmModuleOptions } from "../workers/gmshWasmBinary";

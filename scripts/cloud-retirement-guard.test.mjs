@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 
 const rootDir = resolve(import.meta.dirname, "..");
+const distDir = resolve(rootDir, "apps/openfea-web/dist");
 
 // ---------------------------------------------------------------------------
 // Cloud retirement guard (B5, 2026-07).
@@ -200,26 +201,57 @@ describe("cloud retirement guard", () => {
   // free of ALL retired tokens — no allowlist applies to shipped bytes.
   // (CI runs tests without a dist; run `pnpm --filter @openfea/web build`
   // first to exercise this locally or in a build-then-test pipeline.)
-  const distDir = resolve(rootDir, "apps/openfea-web/dist");
   test.skipIf(!existsSync(distDir))("emitted web bundle contains no retired cloud symbols", () => {
-    const offenders = [];
-    scanDist(distDir, offenders);
+    expect(scanDist(distDir, RETIRED_TOKENS)).toEqual([]);
+  });
+});
+
+// Gmsh meshed for the app until 2027. It stays a tool of the tests, which hold
+// our mesher against it, and no byte of it may ship.
+describe("Gmsh stays out of the app", () => {
+  const GMSH_MODULES = ["@loumalouomega/gmsh-wasm", "@openfea/mesh-intake/gmsh", "/wasmMesher", "/stepFixtures", "/meshByGmsh", "/bracketByGmsh", "/twoMeshers", "/bodyStudies"];
+  /** Only tests load these. */
+  const TEST_ONLY = /\.test\.tsx?$|\.testSupport\.ts$|^apps\/openfea-web\/src\/testing\/|^libs\/openfea-mesher\/accuracy\/|^libs\/openfea-mesh-intake\/src\/(wasmMesher|stepFixtures)\.ts$/;
+
+  test("nothing but tests imports it", () => {
+    const shipped = sweptFiles().filter((path) => /^(apps|libs)\/.*\.tsx?$/.test(path) && !TEST_ONLY.test(path));
+    expect(shipped.length).toBeGreaterThan(300);
+    const offenders = shipped.flatMap((path) => {
+      const source = readFileSync(resolve(rootDir, path), "utf8");
+      // A type leaves nothing in the build.
+      const imports = [...source.matchAll(/(?:^|[\s;])(import|export)\s+(type\s)?[^"';]*?from\s*["']([^"']+)["']|import\s*\(?\s*["']([^"']+)["']/g)];
+      return imports.filter(([, , type, from, loaded]) => !type && GMSH_MODULES.some((name) => (from ?? loaded).endsWith(name))).map(([line]) => `${path}: ${line.trim()}`);
+    });
     expect(offenders).toEqual([]);
   });
 
-  function scanDist(directory, offenders) {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      const absolute = resolve(directory, entry.name);
-      if (entry.isDirectory()) {
-        scanDist(absolute, offenders);
-        continue;
-      }
-      if (!/\.(?:js|mjs|css|html|json|txt|map)$/.test(entry.name)) continue;
-      if (statSync(absolute).size > 200_000_000) continue;
-      const source = readFileSync(absolute, "utf8");
-      for (const token of RETIRED_TOKENS) {
-        if (source.includes(token)) offenders.push(`${absolute}: ${token}`);
-      }
+  test("no package needs it to run", () => {
+    const manifests = sweptFiles().filter((path) => path.endsWith("package.json"));
+    const needs = manifests.filter((path) => Object.keys(JSON.parse(readFileSync(resolve(rootDir, path), "utf8")).dependencies ?? {}).some((name) => /gmsh/i.test(name)));
+    expect(needs).toEqual([]);
+  });
+
+  test.skipIf(!existsSync(distDir))("the built app has no file, import or address of it", () => {
+    const files = readdirSync(distDir, { recursive: true }).map(String);
+    expect(files.filter((file) => /gmsh/i.test(file))).toEqual([]);
+    // "wasm_gmsh" and "wasm-gmsh-mesh.json" stay: projects that it meshed hold them.
+    expect(scanDist(distDir, ["gmsh-core", "gmsh-wasm", "gmshInitialize", "gmshModel", "loumalouomega"])).toEqual([]);
+  });
+});
+
+function scanDist(directory, tokens, offenders = []) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const absolute = resolve(directory, entry.name);
+    if (entry.isDirectory()) {
+      scanDist(absolute, tokens, offenders);
+      continue;
+    }
+    if (!/\.(?:js|mjs|css|html|json|txt|map)$/.test(entry.name)) continue;
+    if (statSync(absolute).size > 200_000_000) continue;
+    const source = readFileSync(absolute, "utf8");
+    for (const token of tokens) {
+      if (source.includes(token)) offenders.push(`${absolute}: ${token}`);
     }
   }
-});
+  return offenders;
+}

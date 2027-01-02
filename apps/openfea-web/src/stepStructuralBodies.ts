@@ -26,20 +26,6 @@ export type StepStructuralBodyPlan = {
 };
 
 /**
- * Resolve explicit Boolean-fuse connections to the exact STEP preview bodies
- * selected by the user. Connected fuse pairs are coalesced into one group so
- * the mesher can perform one deterministic OCC union per requested assembly
- * component without touching unrelated bodies.
- */
-export function stepFuseBodyGroups(study: Study, registry: StepFaceRegistry): StepBodyShape[][] {
-  return stepFuseMeshIndexGroups(study, registry).map((meshIndices) => meshIndices.map((meshIndex) => {
-    const shape = stepBodyShapeForMesh(registry, meshIndex);
-    if (!shape) throw new Error(`Body ${meshIndex + 1} could not be measured, so it cannot be fused.`);
-    return shape;
-  }));
-}
-
-/**
  * Per-body materials (plan 036 R1.3): one identity per tessellated STEP body,
  * so the mesher stamps each body's elements with `body:step-object-<n>`.
  * A Boolean fuse makes its bodies one solid, which can carry one material only.
@@ -62,8 +48,8 @@ export function stepMaterialBodyIdentities(study: Study, registry: StepFaceRegis
 }
 
 /**
- * What our mesher does with the bodies of a file, which is what Gmsh's path does
- * (docs/architecture/mesher.md). Undefined for a file with one.
+ * What the mesher does with the bodies of a file (docs/architecture/mesher.md).
+ * Undefined for a file with one.
  * - Fused bodies are one piece, and nothing else is.
  * - With a tie or a contact every body has nodes of its own: the solver joins the
  *   two faces, and needs elements on both.
@@ -80,7 +66,8 @@ export function stepOwnBodies(study: Study, registry: StepFaceRegistry, structur
   };
 }
 
-function stepFuseMeshIndexGroups(study: Study, registry: StepFaceRegistry): number[][] {
+/** The bodies that fuse connections make one piece, by their place in the file. */
+export function stepFuseMeshIndexGroups(study: Study, registry: StepFaceRegistry): number[][] {
   const parent = new Map<number, number>();
   // Iterative with path compression: a recursive find overflows the stack on
   // long fuse chains that crafted projects can build.

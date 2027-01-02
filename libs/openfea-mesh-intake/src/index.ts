@@ -65,30 +65,11 @@ export {
   type MeshSizing,
   type PartMeasure
 } from "./meshSizing";
-export {
-  configureGmshWasmModuleOptions,
-  diagnoseStepMeshFailure,
-  generateBoxWithBoreStep,
-  inspectStepGeometry,
-  inspectStepGeometryWithPreview,
-  loadGmshWasm,
-  meshGeoScriptToMshV2,
-  meshStepToMshV2,
-  repairStepGeometry,
-  stepMeshFailureAfterRepairAttempt,
-  stepSurfacePreviewFromGmsh,
-  type GeoMeshResult,
-  type GmshApi,
-  type MeshAttemptContext,
-  type MeshPhase,
-  type MeshPhaseEvent,
-  type MeshTimings,
-  type MeshWasmOptions,
-  type StepMeshResult,
-  type StepMeshWasmOptions,
-  type StepMultiBodyFusionReport,
-  type MeshBudgetCoarsening,
-  type StepBodyIdentity
+// Only types of it: the app must not load Gmsh. Tests mesh with it through
+// "@openfea/mesh-intake/gmsh".
+export type {
+  MeshBudgetCoarsening,
+  StepBodyIdentity
 } from "./wasmMesher";
 export {
   acceptedStepRepair,

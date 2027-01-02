@@ -22,7 +22,7 @@ export function registerOfflineCaching(): void {
   // ACTIVE. The generated Workbox SW only activates after install has
   // fetched + cached the ENTIRE precache manifest (a single failed asset
   // fails the install), so this is an honest "all offline assets cached" —
-  // including the ~10.7 MiB gmsh .wasm.gz, which downloads in the SW's
+  // including the ~7.4 MiB of OpenCASCADE, which download in the SW's
   // background install without blocking the app.
   navigator.serviceWorker.ready
     .then(() => advanceOfflineReadiness("ready"))

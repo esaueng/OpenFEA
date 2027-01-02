@@ -1,14 +1,10 @@
 // Precache-entry derivation for the offline service worker (Workstream C).
-// The dist listings mirror real builds: default (gmsh .wasm.gz + stable
-// manifest json, raw wasm deleted by compressGmshWasmForDeploy) and
-// VITE_WASM_MESHING=0 (no gmsh assets at all).
+// The dist listing mirrors a real build.
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import {
   DONT_CACHE_BUST_URLS,
-  GMSH_WASM_MANIFEST_URL,
   MAX_PRECACHE_FILE_BYTES,
-  PRECACHE_GLOB_IGNORES,
   PRECACHE_GLOB_PATTERNS,
   SERVER_NAVIGATION_DENYLIST,
   SW_FORCE_REFRESH_SCRIPT,
@@ -26,12 +22,9 @@ const DEFAULT_DIST = [
   "assets/index-BE098Mki.js",
   "assets/index-DPJAkoKU.css",
   "assets/meshWorker-CFH3q_LL.js",
-  "assets/gmsh-core-pthread.mjs",
   "assets/solveWorker-CYDTlGYD.js",
   "assets/occt-import-js-BhHfLpto.wasm",
   "assets/openfea-cad-B2x9Yk3q.wasm.gz",
-  "assets/gmsh-core-HGUso1mk.wasm.gz",
-  "assets/gmsh-wasm.json",
   "assets/static-analysis-CM2D4-im.png",
   "assets/IBMPlexSans-Regular-Di2H3.ttf"
 ];
@@ -48,8 +41,6 @@ describe("requiredOfflineUrls", () => {
     // Wasm assets: the honesty requirement — no "offline ready" without them.
     expect(required).toContain("assets/occt-import-js-BhHfLpto.wasm");
     expect(required).toContain("assets/openfea-cad-B2x9Yk3q.wasm.gz");
-    expect(required).toContain("assets/gmsh-core-HGUso1mk.wasm.gz");
-    expect(required).toContain(GMSH_WASM_MANIFEST_URL);
     // Start-screen imagery renders offline too.
     expect(required).toContain("openfea-logo.png");
     expect(required).toContain("assets/static-analysis-CM2D4-im.png");
@@ -57,20 +48,12 @@ describe("requiredOfflineUrls", () => {
     expect(required).toContain("assets/IBMPlexSans-Regular-Di2H3.ttf");
   });
 
-  test("never requires the service worker machinery, _headers, or the deleted raw gmsh wasm", () => {
-    const required = requiredOfflineUrls([...DEFAULT_DIST, "assets/gmsh-core-HGUso1mk.wasm", "registerSW.js"]);
+  test("never requires the service worker machinery or _headers", () => {
+    const required = requiredOfflineUrls([...DEFAULT_DIST, "registerSW.js"]);
     expect(required).not.toContain("sw.js");
     expect(required).not.toContain("workbox-835c8c05.js");
     expect(required).not.toContain("registerSW.js");
     expect(required).not.toContain("_headers");
-    expect(required).not.toContain("assets/gmsh-core-HGUso1mk.wasm");
-  });
-
-  test("VITE_WASM_MESHING=0 dist simply has no gmsh requirements", () => {
-    const flagOff = DEFAULT_DIST.filter((file) => !file.includes("gmsh"));
-    const required = requiredOfflineUrls(flagOff);
-    expect(required.some((url) => url.includes("gmsh"))).toBe(false);
-    expect(required).toContain("assets/occt-import-js-BhHfLpto.wasm");
   });
 });
 
@@ -90,11 +73,10 @@ describe("auditPrecacheManifest", () => {
     expect(audit.ok).toBe(true);
   });
 
-  test("fails when the gmsh runtime, wasm.gz or its manifest are missing (the closeBundle ordering trap)", () => {
-    const withoutGmsh = fullManifest.filter((url) => !url.includes("gmsh"));
-    const audit = auditPrecacheManifest(withoutGmsh, DEFAULT_DIST);
+  test("fails when our reader and mesher are missing from the manifest", () => {
+    const audit = auditPrecacheManifest(fullManifest.filter((url) => !url.includes("openfea-cad")), DEFAULT_DIST);
     expect(audit.ok).toBe(false);
-    expect(audit.missing).toEqual(["assets/gmsh-core-HGUso1mk.wasm.gz", "assets/gmsh-core-pthread.mjs", GMSH_WASM_MANIFEST_URL]);
+    expect(audit.missing).toEqual(["assets/openfea-cad-B2x9Yk3q.wasm.gz"]);
   });
 
   test("fails when a lazy worker chunk is missing from the manifest", () => {
@@ -104,10 +86,10 @@ describe("auditPrecacheManifest", () => {
     expect(audit.missing).toEqual(["assets/meshWorker-CFH3q_LL.js"]);
   });
 
-  test("flags a precached raw gmsh wasm as forbidden (it is deleted after compression)", () => {
-    const audit = auditPrecacheManifest([...fullManifest, "assets/gmsh-core-HGUso1mk.wasm"], DEFAULT_DIST);
-    expect(audit.ok).toBe(false);
-    expect(audit.forbidden).toEqual(["assets/gmsh-core-HGUso1mk.wasm"]);
+  test.each(["assets/gmsh-core-HGUso1mk.wasm.gz", "assets/gmsh-core-pthread.mjs", "assets/gmsh-wasm.json"])("fails when %s of Gmsh is precached or in the build", (file) => {
+    for (const audit of [auditPrecacheManifest([...fullManifest, file], DEFAULT_DIST), auditPrecacheManifest(fullManifest, [...DEFAULT_DIST, file])]) {
+      expect(audit).toMatchObject({ ok: false, forbidden: [file] });
+    }
   });
 });
 
@@ -143,17 +125,12 @@ describe("workbox settings", () => {
     expect(refreshSource).not.toMatch(/refreshVersion\s*=\s*["']\d{4}-\d{2}-\d{2}/);
   });
 
-  test("glob ignores keep the raw gmsh wasm out of the precache", () => {
-    expect(PRECACHE_GLOB_IGNORES).toContain("**/gmsh-core-*.wasm");
-  });
-
-  test("size cap admits the gzip-precompressed gmsh module (Cloudflare per-asset cap)", () => {
+  test("size cap is the one of a Cloudflare asset", () => {
     expect(MAX_PRECACHE_FILE_BYTES).toBe(25 * 1024 * 1024);
   });
 
-  test("gmsh-wasm.json keeps a content revision; hash-named assets are URL-versioned", () => {
-    expect(DONT_CACHE_BUST_URLS.test("assets/gmsh-wasm.json")).toBe(false);
-    expect(DONT_CACHE_BUST_URLS.test("assets/gmsh-core-HGUso1mk.wasm.gz")).toBe(true);
+  test("hash-named assets are URL-versioned", () => {
+    expect(DONT_CACHE_BUST_URLS.test("assets/openfea-cad-B2x9Yk3q.wasm.gz")).toBe(true);
     expect(DONT_CACHE_BUST_URLS.test("assets/index-BE098Mki.js")).toBe(true);
     expect(DONT_CACHE_BUST_URLS.test("index.html")).toBe(false);
   });

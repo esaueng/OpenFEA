@@ -3,11 +3,10 @@ import { loadKernel } from "@openfea/kernel";
 import {
   elevateVolumeMeshArtifactToTet10,
   enforceWasmMeshQualityGate,
-  meshGeoScriptToMshV2,
-  meshStepToMshV2,
   parseGmshMeshToCoreVolumeMesh,
   attributeFacetsToStepFaces
 } from "@openfea/mesh-intake";
+import { meshGeoScriptToMshV2, meshStepToMshV2 } from "@openfea/mesh-intake/gmsh";
 import { BROWSER_SOLVE_LIMITS, solveStudyModelWithCorePipeline } from "@openfea/solve-pipeline";
 import { isStructuralResultSummary, StudySchema, type DisplayModel, type ResultField, type StructuralResultSummary } from "@openfea/schema";
 import { solverUnitsToMm } from "../peakStressSite";

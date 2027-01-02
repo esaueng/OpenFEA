@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { TET10_EDGE_VERTEX_PAIRS } from "@openfea/core";
 import * as intake from "@openfea/mesh-intake";
+import { generateBoxWithBoreStep } from "@openfea/mesh-intake/gmsh";
 import type { CoreVolumeMeshArtifact, StepAttributionTessellation } from "@openfea/mesh-intake";
 import { stepCurvedFaces, stepPartMeasure } from "../meshLocalSizing";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
@@ -33,7 +34,6 @@ async function mesh(step: string, attribution: StepAttributionTessellation, opti
   return meshWithOwnMesher(library, await loadCadReaderFromDisk(), {
     stepContent: bytes.buffer as ArrayBuffer,
     elementOrder: 2,
-    meshSizeMm: sizeMm,
     attribution,
     ...payload,
     ownMesher: { sizeMm, minSizeMm: sizeMm / 5, maxNodes: 100_000, ...payload.ownMesher }
@@ -120,7 +120,7 @@ describe("faces of a mesh by our own mesher", { timeout: 240_000 }, () => {
   });
 
   it("are not guessed when a face of the project is not on the part", async () => {
-    const bore = (boreDiameter: number) => intake.generateBoxWithBoreStep({ x: 60, y: 40, z: 20, boreDiameter });
+    const bore = (boreDiameter: number) => generateBoxWithBoreStep({ x: 60, y: 40, z: 20, boreDiameter });
     const other = stepAttributionForRegistry(await registryOf(await bore(13)));
     await expect(mesh(await bore(12), other, { sizeMm: 5 })).rejects.toMatchObject({ name: "CadRefusal", code: "unsupported", message: expect.stringMatching(/^its faces could not be told apart/) });
   });
@@ -210,7 +210,7 @@ describe("several bodies in a mesh by our own mesher", { timeout: 240_000 }, () 
     expect(coarsening!.factor).toBeGreaterThan(1.4);
     expect(faceSizes.map(({ usedSize }) => usedSize)).toEqual([2, expect.closeTo(2 * coarsening!.factor, 6), null]);
     expect(localSizing!.applied.map(({ targetId, size }) => [targetId, size])).toEqual([["one", 2], ["other", faceSizes[1]!.usedSize], ["coarser", expect.closeTo(3 * coarsening!.factor, 6)]]);
-    const asked = { stepContent: new TextEncoder().encode(step).buffer as ArrayBuffer, attribution: stepAttributionForRegistry(registry), meshSizeMm: 5, ...payload };
+    const asked = { stepContent: new TextEncoder().encode(step).buffer as ArrayBuffer, attribution: stepAttributionForRegistry(registry), ...payload };
     const answer = async (share: boolean) => (await runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload: { ...asked, ownMesher: { ...payload.ownMesher, bodies: { faceCounts: [7, 6], share } } } }, () => {}, loadCadReaderFromDisk) as MeshWorkerResults["meshStepFile"]).budgetCoarsening;
     expect(await answer(false)).toMatchObject({ sizeFactor: coarsening!.factor, perBody: true });
     expect(await answer(true)).not.toHaveProperty("perBody");

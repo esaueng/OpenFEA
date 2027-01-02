@@ -1,15 +1,15 @@
 // In-browser mesh generation for the app's mesh step (plan A-M2, production
 // default since A-M4). Our own mesher makes the mesh of the bracket sample and of
-// a STEP part where it can, and Gmsh the others (meshMaker.ts).
+// a STEP part. Where it can not, the user is told why (refusals.ts).
 // generateWasmMeshForStudy returns null in VITE_WASM_MESHING=0 opt-out builds,
 // when workers are unavailable, or when the study's geometry has no
 // wasm-meshable source, and generateMesh() then falls back to the existing
 // preset-estimate path.
 //
-// The heavyweight pieces (@openfea/mesh-intake and, transitively, the gmsh
-// WASM module inside the worker) are loaded via dynamic import only after the
-// flag check passes, so default builds and the initial bundle stay untouched.
-import type { DisplayModel, MeshMaker, Study } from "@openfea/schema";
+// The heavyweight pieces (@openfea/mesh-intake, and the mesher inside the
+// worker) are loaded via dynamic import only after the flag check passes, so the
+// initial bundle stays untouched.
+import type { DisplayModel, Study } from "@openfea/schema";
 import type { CoreVolumeMeshArtifact, LocalSizeTarget, LocalSizingReport } from "@openfea/mesh-intake";
 import { mapStudySelections, type DisplayFrameTransform, type PayloadContact } from "@openfea/core-adapter";
 import { hasPerBodyMaterialAssignments } from "@openfea/materials";
@@ -19,7 +19,8 @@ import {
 } from "../meshLocalSizing";
 import { geometrySourceForStudy, type CoreCloudGeometrySource } from "@openfea/core-adapter";
 import { countMeshMaker } from "../analytics";
-import { meshSourceOf, refusalOf, stretchingNotes, wasStopped } from "../meshMaker";
+import { meshSourceOf, stretchingNotes } from "../meshMaker";
+import { meshFailure } from "../refusals";
 import { unpackCoreVolumeMeshArtifact, type BudgetCoarsening, type MeshWorkerPayloads } from "../workers/meshProtocol";
 import type { StepMeshPlan } from "../stepMeshPlan";
 import type { MeshProgressListener } from "../workers/meshWorkerClient";
@@ -42,11 +43,9 @@ export function canMeshStudyOnDemand(study: Study, displayModel?: DisplayModel):
 }
 
 // The worker client is loaded via dynamic import behind the statically
-// replaced VITE_WASM_MESHING check below. This matters for deploys: the
-// client statically references meshWorker.ts (new Worker(new URL(...))),
-// which makes vite emit the worker chunk plus the ~44 MB gmsh-core.wasm
-// asset — flag-off builds must not carry those (Cloudflare static assets
-// cap out at 25 MiB per file).
+// replaced VITE_WASM_MESHING check below. The client statically references
+// meshWorker.ts (new Worker(new URL(...))), which makes vite emit the worker
+// chunk, and flag-off builds must not carry it.
 type MeshWorkerClientModule = typeof import("../workers/meshWorkerClient");
 let workerClient: MeshWorkerClientModule | null = null;
 let meshCancellationGeneration = 0;
@@ -64,51 +63,26 @@ function throwIfMeshingCancelled(generation: number): void {
   throw error;
 }
 
-const MESH_PHASE_MESSAGES: Record<string, string> = {
-  load: "Loading the mesher (Gmsh).",
-  init: "Starting the mesher.",
-  import: "Reading the part.",
-  mesh2d: "Meshing the surfaces.",
-  mesh3d: "Meshing the volume.",
-  order2: "Making the elements quadratic.",
-  write: "Writing the mesh.",
-  parse: "Preparing the mesh for the solver."
-};
-
-/** Our mesher answers once, at the end, so what it is at is not known. */
-const OWN_PHASE_MESSAGES: Record<string, string> = {
+/** The mesher answers once, at the end, so what it is at is not known. */
+const PHASE_MESSAGES = {
   load: "Loading the mesher.",
   import: "Reading the part.",
   mesh: "Meshing the part.",
   parse: "Preparing the mesh for the solver."
-};
-const OWN_PHASE_SEQUENCE = ["load", "import", "mesh", "parse"] as const;
-
-/** Worker phase order; drives the mesh step's phase-progress display. */
-const MESH_PHASE_SEQUENCE = ["load", "init", "import", "mesh2d", "mesh3d", "order2", "write", "parse"] as const;
+} as const;
+const PHASES = Object.keys(PHASE_MESSAGES);
 
 /**
  * Honest phase progress for the UI: which worker phase is running and where
  * it sits in the sequence. No synthetic percentages — phase durations vary
- * wildly with geometry, and retries (quality ladder, Frontal fallback) may
- * legitimately revisit earlier phases.
+ * wildly with geometry.
  */
 export type WasmMeshPhaseProgress = {
   phase: string;
   phaseIndex: number;
   phaseCount: number;
   message: string;
-  /** Robustness-ladder attempt (size/algorithm retries, quality repair), when past the first. */
-  attempt?: { attempt: number; stage: "size" | "repair"; sizeMm?: number };
 };
-
-/** "Meshing the volume (attempt 3 at 8 mm)." instead of a silently repeating phase stream. */
-function messageWithAttempt(message: string, attempt: WasmMeshPhaseProgress["attempt"]): string {
-  if (!attempt || attempt.attempt <= 1) return message;
-  const size = attempt.sizeMm !== undefined ? ` at ${Number(attempt.sizeMm.toFixed(1))} mm` : "";
-  const stage = attempt.stage === "repair" ? ", closing gaps" : "";
-  return `${message.slice(0, -1)} (attempt ${attempt.attempt}${size}${stage}).`;
-}
 
 export type WasmMeshStudyResult = { study: Study; message: string } | null;
 
@@ -167,22 +141,13 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   if (!geometry) return null;
   throwIfMeshingCancelled(cancellationGeneration);
 
-  const progressListener = (messages: Record<string, string>, sequence: readonly string[]): MeshProgressListener => ({ phase, attempt }) => {
-    const baseMessage = messages[phase];
-    if (!baseMessage) return;
-    const message = messageWithAttempt(baseMessage, attempt);
+  const onProgress: MeshProgressListener = ({ phase }) => {
+    const message = PHASE_MESSAGES[phase];
     options.onProgress?.(message);
-    const phaseIndex = sequence.indexOf(phase);
-    if (phaseIndex >= 0) {
-      options.onPhaseProgress?.({ phase, phaseIndex, phaseCount: sequence.length, message, ...(attempt ? { attempt } : {}) });
-    }
+    options.onPhaseProgress?.({ phase, phaseIndex: PHASES.indexOf(phase), phaseCount: PHASES.length, message });
   };
-  const onWorkerProgress = progressListener(MESH_PHASE_MESSAGES, MESH_PHASE_SEQUENCE);
-  const onOwnMesherProgress = progressListener(OWN_PHASE_MESSAGES, OWN_PHASE_SEQUENCE);
 
-  // Narrow subpaths, not the package barrel: the barrel also exports the gmsh
-  // mesher, whose dynamic import of the Emscripten glue would otherwise emit a
-  // main-thread copy of that glue (~72 kB gzip) that only the workers run.
+  // Narrow subpaths, not the package barrel, most of which only the worker runs.
   const [client, { meshNodeBudget }, elementOrders, coreModelFromMesh] = await Promise.all([
     loadModule(() => import("../workers/meshWorkerClient")),
     loadModule(() => import("@openfea/mesh-intake/meshSizing")),
@@ -191,14 +156,10 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   ]);
   workerClient = client;
   // Cancellation can happen while the worker/client chunks are still loading.
-  // Do not start gmsh after the user has already stopped this request.
+  // Do not start the mesher after the user has already stopped this request.
   throwIfMeshingCancelled(cancellationGeneration);
   const elementOrder = elementOrders.requestedElementOrder(study.solverSettings as Record<string, unknown> | undefined);
   let stepResult: Awaited<ReturnType<MeshWorkerClientModule["meshStepFileInWorker"]>> | undefined;
-  let reason: MeshMaker["reason"];
-  let algorithmNote: string | undefined;
-  let refinementNote: string | undefined;
-  let geometryRepairNote: string | undefined;
   let multiBodyFusionNote: string | undefined;
   let budgetNote: string | undefined;
   let structuralBodyNote: string | undefined;
@@ -212,21 +173,14 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   let stepPlan: StepMeshPlan | undefined;
   let localSizingNotes: string[] = [];
 
-  /** Asks our mesher, unless there is a reason not to, and Gmsh where it gives no mesh. Each has its own size for a preset. */
-  const oursOrGmsh = async (ours: () => MeshWorkerPayloads["meshStepFile"], byGmsh: () => MeshWorkerPayloads["meshStepFile"] | Promise<MeshWorkerPayloads["meshStepFile"]>) => {
-    if (!reason) {
-      try {
-        return await client.meshStepFileInWorker(ours(), onOwnMesherProgress);
-      } catch (error) {
-        if (wasStopped(error)) throw error;
-        reason = refusalOf(error);
-      }
+  const meshInWorker = async (payload: MeshWorkerPayloads["meshStepFile"]) => {
+    try {
+      return await client.meshStepFileInWorker(payload, onProgress);
+    } catch (error) {
+      // Somebody can have stopped it just as it refused.
+      throwIfMeshingCancelled(cancellationGeneration);
+      throw meshFailure(error);
     }
-    throwIfMeshingCancelled(cancellationGeneration);
-    options.onProgress?.(`Gmsh makes this mesh, because ${reason.message}.`);
-    const request = await byGmsh();
-    throwIfMeshingCancelled(cancellationGeneration);
-    return client.meshStepFileInWorker(request, onWorkerProgress);
   };
 
   if (geometry.kind === "sample_procedural" && geometry.sampleId === "bracket") {
@@ -238,29 +192,18 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     // Its name keeps generateMesh from showing an estimate instead.
     if (!isSampleBracket(geometry, displayModel)) throw Object.assign(new Error(OTHER_BRACKET), { name: "StepGeometryError" });
     throwIfMeshingCancelled(cancellationGeneration);
-    const ours = planBracketMesh(study);
-    stepPlan = ours;
-    const request = ({ sizing, solver }: StepMeshPlan): MeshWorkerPayloads["meshStepFile"] => ({
+    stepPlan = planBracketMesh(study);
+    const { part, solver, sizing } = stepPlan;
+    stepResult = await meshInWorker({
       stepContent: new TextEncoder().encode(BRACKET_STEP).buffer,
       elementOrder,
       units: "mm",
-      meshSizeMm: sizing.size,
       curvatureSegments: sizing.curvatureSegments,
-      solver
+      ownMesher: { sizeMm: sizing.usedSize, minSizeMm: sizing.minSize, maxNodes: meshNodeBudget(part, solver), faceIds: BRACKET_FACE_IDS }
     });
-    stepResult = await oursOrGmsh(
-      () => ({ ...request(ours), ownMesher: { sizeMm: ours.sizing.usedSize, minSizeMm: ours.sizing.minSize, maxNodes: meshNodeBudget(ours.part, ours.solver), faceIds: BRACKET_FACE_IDS } }),
-      async () => {
-        stepPlan = planBracketMesh(study, "gmsh");
-        const stepFaces = await loadModule(() => import("../stepFaces"));
-        const attribution = stepFaces.stepAttributionForRegistry(await stepFaces.stepFaceRegistryFromBase64(btoa(BRACKET_STEP)));
-        return { ...request(stepPlan), attribution: { ...attribution, faceIds: [...BRACKET_FACE_IDS] } };
-      }
-    );
   } else if (geometry.kind === "uploaded_cad" && geometry.format === "step" && geometry.contentBase64) {
     // A-M3: send the STEP display tessellation + faceIds so the worker can
-    // stamp every boundary facet's sourceFaceId (facet -> B-rep face
-    // attribution). A bare geometry check can mesh without it.
+    // stamp every boundary facet's sourceFaceId.
     const [stepFaces, { remapStepFaceSelectionsInStudy }, structuralBodies, { planStepMesh }] = await Promise.all([
       loadModule(() => import("../stepFaces")),
       loadModule(() => import("../stepFaceHealing")),
@@ -273,54 +216,34 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     } catch (error) {
       throw new Error(`The faces of this STEP file could not be read, so materials, supports and loads cannot be placed on a mesh: ${error instanceof Error ? error.message : String(error)}`);
     }
+    if (geometry.units === "m") throw new Error("This project gives the lengths of the part in metres, and only parts in millimetres can be meshed here. Upload the part again in a new project.");
     meshedStudy = remapStepFaceSelectionsInStudy(study, displayModel, registry);
     displayFrame = registry.normalization;
     // The plan includes the DOF preflight of the local sizes, so an over-limit
     // refinement is refused in milliseconds instead of after a long mesh.
-    let plan = planStepMesh(meshedStudy, registry, geometry.units ?? "mm");
-    reason = plan.gmshReason ?? undefined;
-    const { part, solver, localSizing: localSizingPlan, structuralBodies: structuralPlan } = plan;
+    stepPlan = planStepMesh(meshedStudy, registry);
+    const { part, solver, sizing, localSizing: localSizingPlan, structuralBodies: structuralPlan } = stepPlan;
     if (structuralPlan) {
       payloadContacts = structuralBodies.stepPayloadContacts(meshedStudy, structuralPlan);
       structuralBodyNote = structuralBodies.stepStructuralBodyWarning(structuralPlan);
     }
-    const fuseBodyGroups = structuralBodies.stepFuseBodyGroups(meshedStudy, registry);
     if (localSizingPlan?.preflight.status === "block") {
       throw new MeshLocalSizingPreflightError(localSizingPlan.preflight.message ?? "The local sizes need more nodes than can be solved here.");
     }
     if (localSizingPlan?.preflight.message) localSizingNotes.push(localSizingPlan.preflight.message);
     throwIfMeshingCancelled(cancellationGeneration);
-    // The worker takes the buffers of a request with it, so a second one gets its own.
-    const { contentBase64 } = geometry;
-    const stepRequest = (): MeshWorkerPayloads["meshStepFile"] => ({
-      stepContent: base64ToArrayBuffer(contentBase64),
-      elementOrder,
-      units: geometry.units ?? "mm",
-      meshSizeMm: plan.sizing.size,
-      curvatureSegments: plan.sizing.curvatureSegments,
-      solver,
-      structuralBodies: structuralPlan?.structuralBodies,
-      ...(fuseBodyGroups.length ? { fuseBodyGroups } : {}),
-      ...(hasPerBodyMaterialAssignments(study.materialAssignments) ? { bodyIdentities: structuralBodies.stepMaterialBodyIdentities(meshedStudy, registry) } : {}),
-      preservePartIdentity: study.contacts.some((connection) => connection.type === "tie" || connection.type === "contact"),
-      attribution: stepFaces.stepAttributionForRegistry(registry, structuralPlan?.structuralMeshIndices),
-      ...(localSizingPlan?.targets.length ? { localSizing: localSizingPlan.targets } : {})
-    });
-    const { usedSize, minSize } = plan.sizing;
     const bodies = structuralBodies.stepOwnBodies(meshedStudy, registry, structuralPlan);
-    stepResult = await oursOrGmsh(
-      () => ({
-        ...stepRequest(),
-        // It looks for the bodies to mesh among all of them.
-        attribution: stepFaces.stepAttributionForRegistry(registry),
-        ownMesher: { sizeMm: usedSize, minSizeMm: minSize, maxNodes: meshNodeBudget(part, solver), ...(bodies ? { bodies } : {}) }
-      }),
-      () => {
-        plan = planStepMesh(meshedStudy, registry, geometry.units ?? "mm", "gmsh");
-        return stepRequest();
-      }
-    );
-    stepPlan = plan;
+    stepResult = await meshInWorker({
+      stepContent: base64ToArrayBuffer(geometry.contentBase64),
+      elementOrder,
+      units: "mm",
+      curvatureSegments: sizing.curvatureSegments,
+      ...(hasPerBodyMaterialAssignments(study.materialAssignments) ? { bodyIdentities: structuralBodies.stepMaterialBodyIdentities(meshedStudy, registry) } : {}),
+      // It looks for the bodies to mesh among all of them.
+      attribution: stepFaces.stepAttributionForRegistry(registry),
+      ...(localSizingPlan?.targets.length ? { localSizing: localSizingPlan.targets } : {}),
+      ownMesher: { sizeMm: sizing.usedSize, minSizeMm: sizing.minSize, maxNodes: meshNodeBudget(part, solver), ...(bodies ? { bodies } : {}) }
+    });
   } else {
     // Structured blocks and the cantilever/beam samples keep their existing
     // paths; other sources are not wasm-meshable yet.
@@ -328,46 +251,26 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   }
 
   const { part, sizing, localSizing: localSizingPlan } = stepPlan;
-  const maker: MeshMaker = { name: stepResult.mesher, ...(reason ? { reason } : {}) };
+  const maker = { name: stepResult.mesher };
   countMeshMaker(maker);
   const localSizingReport = stepResult.localSizing;
   if (localSizingPlan) {
     localSizingNotes = [...localSizingNotes, ...meshLocalSizingWarnings(study.meshSettings.localSizing ?? [], localSizingPlan.unresolved, localSizingReport)];
   }
   const requestedMeshSizeMm = sizing.size;
-  const actualMeshSizeMm = stepResult.qualityRefinement?.usedMeshSizeMm ?? stepResult.budgetCoarsening?.usedMeshSizeMm ?? sizing.usedSize;
+  const actualMeshSizeMm = stepResult.budgetCoarsening?.usedMeshSizeMm ?? sizing.usedSize;
   const { thinnestSection } = part;
-  const isOwn = maker.name === "openfea";
-  // Ours makes elements at a thin wall at most three times as long as it is thick.
-  const wallSize = isOwn ? Math.max(Math.min(actualMeshSizeMm, OWN_LENGTH_OVER_WALL * thinnestSection), sizing.minSize) : actualMeshSizeMm;
-  if (wallSize > (isOwn ? OWN_THIN_WALL_NOTE_RATIO : THIN_WALL_NOTE_RATIO) * thinnestSection) {
+  // Elements at a thin wall are at most three times as long as it is thick.
+  const wallSize = Math.max(Math.min(actualMeshSizeMm, LENGTH_OVER_WALL * thinnestSection), sizing.minSize);
+  if (wallSize > THIN_WALL_NOTE_RATIO * thinnestSection) {
     thinWallNote = `The thinnest walls (about ${formatMeshSizeMm(thinnestSection)} mm) get one layer of ${formatMeshSizeMm(wallSize)} mm elements. Use a finer preset${geometry.kind === "uploaded_cad" ? " or local sizes" : ""} where a load or support acts on them or their bending stress matters.`;
   }
-  if (stepResult.algorithm3D === "frontal") {
-    algorithmNote = "The usual way of meshing gave no good mesh, so another one made it (Frontal instead of Delaunay).";
-  }
   const elevationNote = formatElevationNote(stepResult);
-  if (stepResult.qualityRefinement) {
-    const { requestedMeshSizeMm, usedMeshSizeMm, direction } = stepResult.qualityRefinement;
-    refinementNote = direction === "finer"
-      ? `Elements of ${formatMeshSizeMm(requestedMeshSizeMm)} mm came out too flat on this part, so the mesh was made finer, with ${formatMeshSizeMm(usedMeshSizeMm)} mm.`
-      : `Elements of ${formatMeshSizeMm(requestedMeshSizeMm)} mm came out too flat on this part, so the mesh was made coarser, with ${formatMeshSizeMm(usedMeshSizeMm)} mm. It shows the stress in less detail than the preset you chose.`;
-  }
   if (stepResult.multiBodyFusion) {
     const { inputVolumeCount, fusedVolumeCount } = stepResult.multiBodyFusion;
-    // Ours leaves the bodies as they are, so there is no new shape to check.
-    if (isOwn) multiBodyFusionNote = fusedVolumeCount === 1
+    multiBodyFusionNote = fusedVolumeCount === 1
       ? `The STEP file contains ${inputVolumeCount} solid bodies that touch. They were meshed as one piece.`
       : `The STEP file contains ${inputVolumeCount} solid bodies. Those that touch were joined, which leaves ${fusedVolumeCount} pieces for the mesh.`;
-    else multiBodyFusionNote = fusedVolumeCount === 1
-      ? `The STEP file contains ${inputVolumeCount} solid bodies that touch or overlap. They were fused into one for the mesh. Check the fused shape before you rely on the results.`
-      : `The STEP file contains ${inputVolumeCount} solid bodies. Those that touch or overlap were fused, which leaves ${fusedVolumeCount} for the mesh. Check the fused shape before you rely on the results.`;
-  }
-  if (stepResult.geometryRepair) {
-    const { profile, toleranceMm } = stepResult.geometryRepair;
-    geometryRepairNote = profile === "quality"
-      ? `Tiny edges and narrow faces were joined to their neighbours before meshing, within ${formatMeshSizeMm(toleranceMm)} mm. Check the shape before you rely on the results.`
-      : `Small gaps between the faces were closed before meshing, within ${formatMeshSizeMm(toleranceMm)} mm. Check the shape before you rely on the results.`;
   }
   if (stepResult.budgetCoarsening) {
     budgetNote = formatBudgetCoarseningNote(stepResult.budgetCoarsening, { elementOrder, localFactors: localFactorsOf(localSizingPlan?.targets ?? [], localSizingReport) });
@@ -391,7 +294,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   const summary: NonNullable<Study["meshSettings"]["summary"]> = {
     nodes,
     elements,
-    warnings: [structuralBodyNote, multiBodyFusionNote, algorithmNote, elevationNote, refinementNote, geometryRepairNote, budgetNote, ...longElementNotes, thinWallNote, ...localSizingNotes].filter((note): note is string => Boolean(note)),
+    warnings: [structuralBodyNote, multiBodyFusionNote, elevationNote, budgetNote, ...longElementNotes, thinWallNote, ...localSizingNotes].filter((note): note is string => Boolean(note)),
     quality: preset,
     source: meshSourceOf(maker.name),
     mesher: maker,
@@ -434,7 +337,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
       meshSettings: {
         preset,
         status: "complete",
-        // Results compare it with the one they were solved with, so it keeps its name whichever mesher was used.
+        // Results compare it with the one they were solved with, so it keeps the name from when Gmsh meshed.
         meshRef: `${study.projectId}/mesh/wasm-gmsh-mesh.json`,
         ...(study.meshSettings.targetSizeMm !== undefined ? { targetSizeMm: study.meshSettings.targetSizeMm } : {}),
         ...(study.meshSettings.localSizing?.length ? { localSizing: study.meshSettings.localSizing } : {}),
@@ -456,9 +359,6 @@ export function actualElementOrderForArtifact(artifact: Pick<CoreVolumeMeshArtif
 export function formatElevationNote(result: Pick<import("../workers/meshProtocol").MeshWorkerResults["meshStepFile"], "elevation" | "straightenedEdgeCount">): string | undefined {
   if (result.elevation === "partly_straight") {
     return `${(result.straightenedEdgeCount ?? 0).toLocaleString()} element edges on curved faces were kept straight, which is slightly less accurate there.`;
-  }
-  if (result.elevation === "straight_edge") {
-    return "All element edges were kept straight, which is slightly less accurate on curved faces.";
   }
   return undefined;
 }
@@ -482,12 +382,10 @@ export function formatBudgetCoarseningNote(coarsening: BudgetCoarsening, mesh: {
 
 const OTHER_BRACKET = "This bracket has other dimensions than the sample that comes with the app, so it cannot be meshed here. Upload the part as a STEP file.";
 
-/** Above this size-to-wall ratio a wall gets a single, stretched layer of elements. */
-const THIN_WALL_NOTE_RATIO = 2;
-/** From about here on our mesher puts hardly any nodes inside a wall, and a load on the wall moves it about a tenth too little (docs/architecture/mesher.md). */
-const OWN_THIN_WALL_NOTE_RATIO = 0.95;
-/** What our mesher asks for at a thin wall, down to the least size (docs/architecture/mesher.md). */
-const OWN_LENGTH_OVER_WALL = 3;
+/** From about this size-to-wall ratio on there are hardly any nodes inside a wall, and a load on the wall moves it about a tenth too little (docs/architecture/mesher.md). */
+const THIN_WALL_NOTE_RATIO = 0.95;
+/** What the mesher asks for at a thin wall, down to the least size (docs/architecture/mesher.md). */
+const LENGTH_OVER_WALL = 3;
 
 function base64ToArrayBuffer(contentBase64: string): ArrayBuffer {
   const binary = atob(contentBase64);

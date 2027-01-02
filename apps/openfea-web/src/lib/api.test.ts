@@ -7,6 +7,7 @@ import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { coreMeshStatisticsForStudy } from "@openfea/core-adapter";
 import { meshNodeBudget } from "@openfea/mesh-intake/meshSizing";
 import { cancelRun, createProject, generateMesh, getResults, importLocalProject, loadSampleProject, runSimulation, subscribeToRun, uploadModel, withDerivedSafetyFactorSurfaceField, withFieldRunIds } from "./api";
+import { UNCHECKED_PART_NOTE } from "../repairDoubts";
 
 const TestFile = globalThis.File ?? class extends Blob {
   name: string;
@@ -255,7 +256,7 @@ describe("api", () => {
     expect(response.project.geometryFiles[0]?.metadata.previewFormat).toBe("step");
     expect(response.displayModel.nativeCad?.filename).toBe("seed-tray.step");
     expect(response.displayModel.dimensions).toBeUndefined();
-    expect(response.message).toBe("seed-tray.step opened.");
+    expect(response.message).toBe(`seed-tray.step opened. ${UNCHECKED_PART_NOTE}`);
   });
 
   test("does not take the place of a part with one that nothing here could read", async () => {

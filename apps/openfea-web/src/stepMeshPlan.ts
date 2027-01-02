@@ -5,7 +5,6 @@ import { structuralDofBudget, type StudySolver } from "@openfea/solve-pipeline/l
 import { studySolver } from "@openfea/study-core";
 import { meshSizingForPart, type MeshSizing, type PartMeasure } from "@openfea/mesh-intake/meshSizing";
 import { planMeshLocalSizing, stepCurvedFaces, stepPartMeasure, studyRequestedElementOrder, type MeshLocalSizingPlan } from "./meshLocalSizing";
-import { whyNotOurMesher, type GmshReason } from "./meshMaker";
 import type { StepFaceRegistry } from "./stepFaces";
 import { planStepStructuralBodies, type StepStructuralBodyPlan } from "./stepStructuralBodies";
 import type { MesherName } from "./workers/meshProtocol";
@@ -14,10 +13,8 @@ export type StepMeshPlan = {
   /** Set when some bodies are payloads and stay out of the mesh. */
   structuralBodies: StepStructuralBodyPlan | null;
   part: PartMeasure;
-  /** Who makes the mesh. The size depends on it. */
+  /** Who makes or made the mesh. The size depends on it. */
   mesher: MesherName;
-  /** Why ours is not asked for this part. */
-  gmshReason: GmshReason | null;
   /** What will solve the mesh. It decides how many nodes there may be. */
   solver: StudySolver;
   /** Global size and curvature, in STEP model millimetres. */
@@ -26,10 +23,8 @@ export type StepMeshPlan = {
   localSizing: MeshLocalSizingPlan | null;
 };
 
-/** `madeBy` is who made the mesh, or who has to make it after the other one could not. Without it, the plan is for the one that is asked first. */
-export function planStepMesh(study: Study, registry: StepFaceRegistry, units: "mm" | "m", madeBy?: MesherName): StepMeshPlan {
-  const gmshReason = whyNotOurMesher(units);
-  const mesher = madeBy ?? (gmshReason ? "gmsh" : "openfea");
+/** `mesher` is who made the mesh that the project has. It tells the size of one by Gmsh from before 2027. */
+export function planStepMesh(study: Study, registry: StepFaceRegistry, mesher: MesherName = "openfea"): StepMeshPlan {
   const structuralBodies = planStepStructuralBodies(study, registry);
   const meshIndices = structuralBodies?.structuralMeshIndices;
   const { preset, targetSizeMm, localSizing } = study.meshSettings;
@@ -47,7 +42,6 @@ export function planStepMesh(study: Study, registry: StepFaceRegistry, units: "m
     structuralBodies,
     part,
     mesher,
-    gmshReason,
     solver,
     sizing,
     localSizing: planMeshLocalSizing({

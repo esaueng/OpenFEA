@@ -14,10 +14,10 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   elevateVolumeMeshArtifactToTet10,
   enforceWasmMeshQualityGate,
-  meshGeoScriptToMshV2,
   parseGmshMeshToCoreVolumeMesh,
   type CoreVolumeMeshArtifact
 } from "@openfea/mesh-intake";
+import { meshGeoScriptToMshV2 } from "@openfea/mesh-intake/gmsh";
 import type { OpenFEAModelJson } from "@openfea/core";
 import { buildOpenFeaCoreModelForStudy, type SelectionMappingDiagnostic } from "@openfea/core-adapter";
 import { StudySchema, type DisplayModel } from "@openfea/schema";
