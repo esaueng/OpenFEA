@@ -1,5 +1,6 @@
 import { bodiesDifferInMaterial } from "@openfea/materials";
-import { MAX_LOAD_STEPS, MAX_MODE_COUNT, MAX_SWEEP_FREQUENCIES, type DynamicSolverSettings, type MeshConnection, type StaticSolverSettings, type Study, type StudyType } from "@openfea/schema";
+import type { DynamicSolverSettings, MeshConnection, StaticSolverSettings, Study, StudyType } from "@openfea/schema";
+import { MAX_LOAD_STEPS, MAX_MODE_COUNT, MAX_SWEEP_FREQUENCIES } from "@openfea/schema/limits";
 import { loadColumns } from "./loadColumns";
 
 /** What the browser solver allows a run over time. `@openfea/solve-pipeline` and the core adapter enforce the same numbers. */

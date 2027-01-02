@@ -21,6 +21,16 @@
       "import": "./dist/memory.js"
     }
   },
+  "imports": {
+    "#code": {
+      "openfea-host": "./dist/host/code.js",
+      "default": "./dist/generated/single.js"
+    },
+    "#device": {
+      "openfea-host": "./dist/host/device.js",
+      "default": "./dist/device.js"
+    }
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "build:wasm": "node scripts/build-wasm.mjs",

@@ -24,7 +24,8 @@ not change the license of OpenFEA source code.
 
 - Purpose: reads, checks, repairs and meshes STEP parts. Reading them for the 3D
   view is on trial. Compiled into
-  `libs/openfea-cad/src/generated/cad.wasm`. The hash in
+  `libs/openfea-cad/src/generated/cad.wasm` and, without the STEP reader, into
+  `packages/engine/lib/mesher.wasm`, whose package has notices of its own. The hash in
   `libs/openfea-mesher/crates/tetra/src/math.rs` follows its `remus-math` crate.
 - Source: https://github.com/esaueng/remus, at the commit in
   `libs/Cargo.toml`.

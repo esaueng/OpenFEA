@@ -1,0 +1,28 @@
+{
+  "name": "@openfea/engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The mesher and the stress solver of OpenFEA, for apps that hold their parts as bodies of Remus.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./mesher.wasm": "./lib/mesher.wasm",
+    "./solver.wasm": "./lib/solver.wasm",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/esaueng/OpenFEA.git",
+    "directory": "packages/engine"
+  },
+  "license": "Apache-2.0"
+}

@@ -46,11 +46,6 @@ export interface ParameterProblem {
   message: (entryName: string) => string;
 }
 
-/** The part of a zod schema the registries use, so this package needs no zod of its own. */
-export interface ParameterSchema {
-  safeParse: (value: unknown) => { success: boolean; error?: { issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey> }> } };
-}
-
 export interface BoundaryDefinition {
   /** Standard engineering name, shown as the choice in the panels. */
   label: string;
@@ -78,8 +73,6 @@ export interface BoundaryDefinition {
    */
   multiFace: false | "shared" | "each";
   multiFaceNote?: { row: string; form: (faceCount: number) => string };
-  /** Absent only for the unsupported stand-in, whose parameters are not ours to read. */
-  parameters?: ParameterSchema;
   problems: Record<string, ParameterProblem>;
   /** Properties this entry needs the material to have, besides those of the study type. */
   requiredMaterialProperties?: readonly MaterialProperty[];
@@ -110,17 +103,3 @@ export function defaultQuantities(quantities: readonly QuantityInput[], storedUn
     ...(storedUnits ? { units: storedUnits } : {})
   };
 }
-
-/** Problems with one entry's parameters, one per kind of problem, each with the first parameter it is about. */
-export function parameterProblems(definition: BoundaryDefinition, parameters: unknown): Array<ParameterProblem & { key: string }> {
-  const parsed = definition.parameters?.safeParse(parameters);
-  if (!parsed || parsed.success) return [];
-  const problems = new Map<string, ParameterProblem & { key: string }>();
-  for (const issue of parsed.error?.issues ?? []) {
-    const key = String(issue.path[0] ?? "");
-    const problem = definition.problems[key] ?? { id: "parameters", message: (name: string) => `${name} has an invalid ${key || "definition"}.` };
-    if (!problems.has(problem.id)) problems.set(problem.id, { ...problem, key });
-  }
-  return [...problems.values()];
-}
-

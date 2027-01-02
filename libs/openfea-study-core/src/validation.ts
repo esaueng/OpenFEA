@@ -1,6 +1,8 @@
-import { MAX_MODE_COUNT, type Constraint, type CustomMaterial, type Diagnostic, type DynamicSolverSettings, type HarmonicSolverSettings, type Load, type Material, type Study, type SupportedConstraintType, type SupportedLoadType } from "@openfea/schema";
+import { MAX_MODE_COUNT } from "@openfea/schema/limits";
+import type { Constraint, CustomMaterial, Diagnostic, DynamicSolverSettings, HarmonicSolverSettings, Load, Material, Study, SupportedConstraintType, SupportedLoadType } from "@openfea/schema";
 import { bodyLabelForId, hasPerBodyMaterialAssignments, manufacturingProcessCompatibilityError, materialAssignmentForBody, resolveMaterial } from "@openfea/materials";
-import { boundaryEntryName, parameterProblems, type BoundaryDefinition } from "./boundaryDefinition";
+import { boundaryEntryName, type BoundaryDefinition } from "./boundaryDefinition";
+import { parameterProblems } from "./parameterSchemas";
 import { missingQuantity, selectionRefsFor } from "./boundaryEntries";
 import { CONSTRAINT_DEFINITIONS } from "./constraintTypes";
 import { loadColumns } from "./loadColumns";

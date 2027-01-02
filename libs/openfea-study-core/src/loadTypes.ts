@@ -1,4 +1,4 @@
-import { LOAD_PARAMETER_SCHEMAS, type LoadType, type SupportedLoadType } from "@openfea/schema";
+import type { LoadType } from "@openfea/schema";
 import { defaultQuantities, describeQuantity, type BoundaryDefinition, type ParameterProblem, type QuantityInput } from "./boundaryDefinition";
 
 const MAGNITUDE: ParameterProblem = { id: "value", message: (name) => `Load ${name} needs a size above zero.` };
@@ -21,7 +21,7 @@ type LoadShape = Pick<BoundaryDefinition, "label" | "help" | "caution" | "alongF
   problems?: BoundaryDefinition["problems"];
 };
 
-function loadDefinition(type: SupportedLoadType, physics: "structural" | "thermal", shape: LoadShape): BoundaryDefinition {
+function loadDefinition(physics: "structural" | "thermal", shape: LoadShape): BoundaryDefinition {
   const { quantity, storedUnits, selection = "face", controls = [], problems = {}, ...text } = shape;
   const structural = physics === "structural";
   const quantities: readonly QuantityInput[] = [{ key: "value", ...quantity }];
@@ -34,7 +34,6 @@ function loadDefinition(type: SupportedLoadType, physics: "structural" | "therma
     storedUnits,
     quantities,
     controls: structural ? ["direction", ...controls] : controls,
-    parameters: LOAD_PARAMETER_SCHEMAS[type],
     problems: { value: structural ? MAGNITUDE : SIGNED_MAGNITUDE, ...(structural ? { direction: DIRECTION } : {}), ...problems },
     defaultParameters: () => ({ ...defaultQuantities(quantities, storedUnits), ...(structural ? { direction: [0, 0, -1] } : {}) }),
     describe: (entry, context) => `${text.label} ${describeQuantity(entry.parameters.value, quantity.kind, context)}`
@@ -43,7 +42,7 @@ function loadDefinition(type: SupportedLoadType, physics: "structural" | "therma
 
 /** Every load type, in the order the panels offer them. */
 export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
-  force: loadDefinition("force", "structural", {
+  force: loadDefinition("structural", {
     label: "Force",
     help: "A total force, spread evenly over the face. Where its arrow stands does not matter.",
     storedUnits: "N",
@@ -54,7 +53,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
       form: (faceCount) => `The total force is shared across all ${faceCount} faces in proportion to their area, not applied in full to each face.`
     }
   }),
-  pressure: loadDefinition("pressure", "structural", {
+  pressure: loadDefinition("structural", {
     label: "Pressure",
     help: "Force per area on the face, at right angles to it everywhere.",
     alongFaceNormal: true,
@@ -63,7 +62,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     multiFace: "each",
     multiFaceNote: { row: "full value on each face", form: (faceCount) => `The full pressure acts on each of the ${faceCount} faces.` }
   }),
-  gravity: loadDefinition("gravity", "structural", {
+  gravity: loadDefinition("structural", {
     label: "Payload mass",
     help: "The weight of a carried object, placed on the part.",
     storedUnits: "kg",
@@ -71,7 +70,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     controls: ["payload_object"],
     multiFace: false
   }),
-  surface_traction: loadDefinition("surface_traction", "structural", {
+  surface_traction: loadDefinition("structural", {
     label: "Surface traction",
     help: "Force per area dragged along or pulled off the face.",
     storedUnits: "kPa",
@@ -79,7 +78,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     multiFace: "each",
     multiFaceNote: { row: "full value on each face", form: (faceCount) => `The full traction acts on each of the ${faceCount} faces.` }
   }),
-  volume_force: loadDefinition("volume_force", "structural", {
+  volume_force: loadDefinition("structural", {
     label: "Body force",
     help: "Force per volume through the whole body, such as its own weight or acceleration.",
     storedUnits: "N/m^3",
@@ -87,7 +86,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     selection: "body",
     multiFace: false
   }),
-  remote_force: loadDefinition("remote_force", "structural", {
+  remote_force: loadDefinition("structural", {
     label: "Remote force",
     help: "A force acting at a point away from the face, applied as a force and a moment.",
     caution: "The force and its moment are spread over the face, which can still bend. Nothing rigid connects the point of the force to the face.",
@@ -101,7 +100,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
       form: (faceCount) => `The remote force and its moment are distributed over the combined area of all ${faceCount} faces.`
     }
   }),
-  bearing_load: loadDefinition("bearing_load", "structural", {
+  bearing_load: loadDefinition("structural", {
     label: "Bearing load",
     help: "A pin pressing on one side of a round hole, or a hub on a round pin.",
     caution: "The pressure is highest where the force points and fades to zero a quarter turn away. That shape is assumed: the pin's own stiffness, its clearance and friction are left out.",
@@ -115,7 +114,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
       form: (faceCount) => `The ${faceCount} faces must belong to one hole or one pin. Together they take the total force.`
     }
   }),
-  bolt_preload: loadDefinition("bolt_preload", "structural", {
+  bolt_preload: loadDefinition("structural", {
     label: "Bolt preload",
     help: "Equal and opposite clamping force between two faces.",
     caution: "An approximation: it only pulls the two faces together. The joint cannot open or slip, and the bolt has no stiffness.",
@@ -138,7 +137,6 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     quantities: bodyTemperature,
     controls: ["temperature_source"],
     multiFace: false,
-    parameters: LOAD_PARAMETER_SCHEMAS.temperature,
     requiredMaterialProperties: ["thermalExpansionCoefficient"],
     problems: {
       value: { id: "value", message: (name) => `Temperature ${name} needs a value above absolute zero that differs from the stress-free temperature.` },
@@ -153,7 +151,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
         : `Temperature ${describeQuantity(entry.parameters.value, "temperature", context)} (stress-free at ${reference})`;
     }
   },
-  heat_flux: loadDefinition("heat_flux", "thermal", {
+  heat_flux: loadDefinition("thermal", {
     label: "Heat flux",
     help: "Heat entering through the face. A negative value takes heat out.",
     storedUnits: "W/m²",
@@ -161,7 +159,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     multiFace: "each",
     multiFaceNote: { row: "full value on each face", form: (faceCount) => `The full heat flux enters each of the ${faceCount} faces.` }
   }),
-  heat_generation: loadDefinition("heat_generation", "thermal", {
+  heat_generation: loadDefinition("thermal", {
     label: "Heat generation",
     help: "Heat made evenly through the whole body, such as electrical losses.",
     storedUnits: "W/m³",

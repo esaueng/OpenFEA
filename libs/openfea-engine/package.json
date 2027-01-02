@@ -1,0 +1,28 @@
+{
+  "name": "@openfea/engine-source",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The sources of packages/engine: the mesher and the solver as one package for other apps.",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:js": "node scripts/build.mjs --keep-mesher",
+    "check": "node scripts/build.mjs --check",
+    "check:js": "node scripts/build.mjs --check --keep-mesher",
+    "proof": "node proof/run.mjs",
+    "proof:app": "vitest run --config proof/vitest.config.ts"
+  },
+  "devDependencies": {
+    "@openfea/cad": "workspace:*",
+    "@openfea/core": "workspace:*",
+    "@openfea/core-adapter": "workspace:*",
+    "@openfea/kernel": "workspace:*",
+    "@openfea/mesh-intake": "workspace:*",
+    "@openfea/schema": "workspace:*",
+    "@openfea/solve-pipeline": "workspace:*",
+    "@openfea/solver-cpu": "workspace:*",
+    "@openfea/units": "workspace:*",
+    "esbuild": "0.28.2"
+  },
+  "license": "Apache-2.0"
+}

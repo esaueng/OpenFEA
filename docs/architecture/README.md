@@ -25,6 +25,10 @@ Factorization, multigrid, eigenvalues and element matrices run in `@openfea/kern
 
 `@openfea/mesher`, written in Rust, meshes STEP files with one body or several. Where it refuses a part, the app says why. Gmsh is a reference of the tests and not part of the app. [Mesher](mesher.md) has the method, the measured accuracy, how the app uses it, and what it cannot do.
 
+## The package for other apps
+
+`packages/engine` is the mesher and the solver as one package that another app pins to a commit, with its built files committed. It is built from `libs/openfea-engine`, over the same code that the app runs, and the app itself does not use it. [Its README](../../packages/engine/README.md) is the contract, and [the one of its sources](../../libs/openfea-engine/README.md) says how it is built and proved.
+
 ## Solver Boundaries
 
 Static, dynamic, and modal structural studies run through OpenFEA Core with explicit attribution. `BROWSER_SOLVE_LIMITS.maxDofs` is the code authority for the guarded product ceiling, currently 1,000,000 DOF for linear static and heat studies (less on a device with under 8 GB of memory), and is passed by `@openfea/solve-pipeline` into every solver call. The solver stops every other study at 500,000 DOF, and below that the memory of its factorization decides, which depends on the shape of the part; [Architecture of the Core](../core/ARCHITECTURE.md#resource-boundaries-and-limitations) explains both limits. The cross-browser scale benchmark exercises approximately 100,000 DOF; it is a validation checkpoint, not performance certification of either ceiling. The built-in block models are meshed with a structured tetrahedral grid of the exact block (`structured_block_core`) and are computed FEA; proxy meshes (`structured_block_proxy`, `display_bounds_proxy`) and preview solvers stay labeled preview-only. Complex geometry is blocked from that path unless an actual connected Core volume mesh artifact is available, in which case the result can carry actual-volume-mesh FEA provenance.

@@ -1,6 +1,6 @@
 import { massKgForPayloadMaterial } from "@openfea/materials";
 import type { Constraint, DisplayFace, DisplayModel, Load, Study, SupportComponent, SupportedConstraintType, SupportedLoadType } from "@openfea/schema";
-import { boundaryDefinition, createLoad, LOAD_DEFINITIONS, loadColumns, missingQuantity, STUDY_TYPES, type QuantityInput } from "@openfea/study-core";
+import { boundaryDefinition, createLoad, LOAD_DEFINITIONS, loadColumns, missingQuantity, parameterSchemaOf, STUDY_TYPES, type QuantityInput } from "@openfea/study-core";
 import { toDisplayUnit, displayUnit } from "@openfea/units";
 import { bearingAxis, bearingProblem } from "../bearingFaces";
 import { inPointerWords } from "../hooks/useMediaQuery";
@@ -164,7 +164,7 @@ export function quantityProblem(entry: Pick<Entry, "type" | "parameters">, name:
   const definition = boundaryDefinition(entry.type);
   const magnitude = key === "value" && entry.type in LOAD_DEFINITIONS ? loadMagnitudeError(stored, entry.type as Load["type"]) : null;
   if (magnitude) return magnitude;
-  const issuesOf = (parameters: Record<string, unknown>) => (definition.parameters?.safeParse(parameters).error?.issues ?? []).map(({ path }) => String(path[0])).filter((path) => parameters[path] !== undefined);
+  const issuesOf = (parameters: Record<string, unknown>) => (parameterSchemaOf(definition)?.safeParse(parameters).error?.issues ?? []).map(({ path }) => String(path[0])).filter((path) => parameters[path] !== undefined);
   const before = issuesOf(entry.parameters);
   const found = issuesOf({ ...entry.parameters, [key]: stored }).find((path) => path === key || !before.includes(path));
   return found ? definition.problems[found]?.message(name) ?? `${name} cannot have this value.` : null;

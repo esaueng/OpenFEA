@@ -9,6 +9,7 @@
   "include": [
     "openfea-cad/src",
     "openfea-core-adapter/src",
+    "openfea-engine/src",
     "openfea-materials/src",
     "openfea-mesh-intake/src",
     "openfea-samples/src",

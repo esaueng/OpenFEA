@@ -27,6 +27,7 @@ export {
   elevateVolumeMeshArtifactToTet10,
   requestedElementOrder
 } from "./elevateArtifact";
+export { intakeOwnMesh, surfaceSetOf, type OwnMeshInput } from "./ownMesh";
 export {
   enforceWasmMeshQualityGate,
   isMeshQualityErrorLike,

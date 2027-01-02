@@ -595,6 +595,7 @@ fn apart(made: SharedMesh, ready: &[Body]) -> (Vec<BodyMesh>, Shared) {
         nodes.push(part.nodes);
         meshes.push(BodyMesh {
             mesh: part.mesh,
+            face_count: None,
             coarsening,
             stretching: None,
             face_sizes: part.sized_faces,

@@ -78,6 +78,8 @@ export type SolidMesh = {
   triangles: Uint32Array;
   /** The face that each boundary triangle lies on, by the number that `readStep` gives it. Of a triangle in `walls` the faces of both bodies. */
   faces: Uint32Array;
+  /** How many faces the body has. Each should have a triangle. Left out with `bodies`. */
+  faceCount?: number;
   /** Only with `bodies`: each of the numbers in `faces` is a place in this list, and there are the faces of the file, two or more where joined bodies lie flush. */
   sources?: number[][];
   /** Only with `bodies`: one for each mesh in the answer, in the order in which the arrays hold them. They share no nodes unless `share` asks for it. */
@@ -208,11 +210,40 @@ export type CadReader = {
 
 /** `source` is what `cad.wasm` of this package compiles to, or its bytes. */
 export async function createCadReader(source: WebAssembly.Module | BufferSource): Promise<CadReader> {
-  const module = source instanceof WebAssembly.Module ? source : await WebAssembly.compile(source);
-  let exports: Exports | null = null;
+  const answerTo = callsOf(await moduleOf(source));
+  const limitsOf = ({ maxBodies = 10_000, maxFaces = 20_000, maxVertices = 1_000_000, maxTriangles = 1_000_000 }: TriangleLimits) =>
+    [maxBodies, maxFaces, maxVertices, maxTriangles] as const;
 
-  /** What `call` answers about the file, copied out of the memory of the module. */
-  function answerTo(content: Uint8Array, call: (exports: Exports, input: number) => number): ArrayBuffer {
+  const checkStep: CadReader["checkStep"] = (content, { triangles }) =>
+    decodeCheck(answerTo(content, ({ cad_check_step }, input) => cad_check_step(input, content.byteLength, ...(triangles ? limitsOf({}) : [0, 0, 0, 0] as const))));
+  const repairStep: CadReader["repairStep"] = (content) =>
+    decodeRepair(answerTo(content, ({ cad_repair_step }, input) => cad_repair_step(input, content.byteLength)));
+
+  return {
+    checkStep,
+    repairStep,
+    readStep: (content, options) => decode(answerTo(content, ({ cad_read_step }, input) => cad_read_step(input, content.byteLength, options.chordRatio, options.angle, ...limitsOf(options)))),
+    meshStep: (content, options) => meshWith(answerTo, "cad_mesh_step", content, options),
+    meshArena: (content, options) => meshWith(answerTo, "cad_mesh_arena", content, options)
+  };
+}
+
+/** Only `meshArena`, which is all that the file built without the feature `step` has: the `mesher.wasm` of `packages/engine`. */
+export async function createArenaMesher(source: WebAssembly.Module | BufferSource): Promise<Pick<CadReader, "meshArena">> {
+  const answerTo = callsOf(await moduleOf(source));
+  return { meshArena: (content, options) => meshWith(answerTo, "cad_mesh_arena", content, options) };
+}
+
+async function moduleOf(source: WebAssembly.Module | BufferSource): Promise<WebAssembly.Module> {
+  return source instanceof WebAssembly.Module ? source : WebAssembly.compile(source);
+}
+
+/** What `call` answers about the content, copied out of the memory of the module. */
+type Answers = (content: Uint8Array, call: (exports: Exports, input: number) => number) => ArrayBuffer;
+
+function callsOf(module: WebAssembly.Module): Answers {
+  let exports: Exports | null = null;
+  return (content, call) => {
     exports ??= new WebAssembly.Instance(module, {}).exports as unknown as Exports;
     const { memory, cad_free } = exports;
     try {
@@ -227,32 +258,17 @@ export async function createCadReader(source: WebAssembly.Module | BufferSource)
       exports = null;
       throw new CadRefusal("stopped", error instanceof Error ? error.message : String(error));
     }
-  }
-
-  const mesh = (call: "cad_mesh_step" | "cad_mesh_arena", content: Uint8Array, options: MeshStepOptions) =>
-    decodeMesh(answerTo(content, (exported, input) => {
-      const { size, minSize = 0, elementsPerCircle = 0, maxNodes = 0, faceSizes, bodies } = options;
-      if (!faceSizes?.length && !bodies) return exported[call](input, content.byteLength, size, minSize, elementsPerCircle, maxNodes);
-      // Zero stands for the default, which a document leaves out.
-      const document = new TextEncoder().encode(JSON.stringify({ size, minSize: minSize || undefined, elementsPerCircle: elementsPerCircle || undefined, maxNodes: maxNodes || undefined, faceSizes, bodies }));
-      return exported[`${call}_with`](input, content.byteLength, given(exported, document), document.byteLength);
-    }));
-
-  const limitsOf = ({ maxBodies = 10_000, maxFaces = 20_000, maxVertices = 1_000_000, maxTriangles = 1_000_000 }: TriangleLimits) =>
-    [maxBodies, maxFaces, maxVertices, maxTriangles] as const;
-
-  const checkStep: CadReader["checkStep"] = (content, { triangles }) =>
-    decodeCheck(answerTo(content, ({ cad_check_step }, input) => cad_check_step(input, content.byteLength, ...(triangles ? limitsOf({}) : [0, 0, 0, 0] as const))));
-  const repairStep: CadReader["repairStep"] = (content) =>
-    decodeRepair(answerTo(content, ({ cad_repair_step }, input) => cad_repair_step(input, content.byteLength)));
-
-  return {
-    checkStep,
-    repairStep,
-    readStep: (content, options) => decode(answerTo(content, ({ cad_read_step }, input) => cad_read_step(input, content.byteLength, options.chordRatio, options.angle, ...limitsOf(options)))),
-    meshStep: (content, options) => mesh("cad_mesh_step", content, options),
-    meshArena: (content, options) => mesh("cad_mesh_arena", content, options)
   };
+}
+
+function meshWith(answerTo: Answers, call: "cad_mesh_step" | "cad_mesh_arena", content: Uint8Array, options: MeshStepOptions): SolidMesh {
+  return decodeMesh(answerTo(content, (exported, input) => {
+    const { size, minSize = 0, elementsPerCircle = 0, maxNodes = 0, faceSizes, bodies } = options;
+    if (!faceSizes?.length && !bodies) return exported[call](input, content.byteLength, size, minSize, elementsPerCircle, maxNodes);
+    // Zero stands for the default, which a document leaves out.
+    const document = new TextEncoder().encode(JSON.stringify({ size, minSize: minSize || undefined, elementsPerCircle: elementsPerCircle || undefined, maxNodes: maxNodes || undefined, faceSizes, bodies }));
+    return exported[`${call}_with`](input, content.byteLength, given(exported, document), document.byteLength);
+  }));
 }
 
 /** Puts bytes into the memory of the module, for a call that gives them back. */
@@ -276,6 +292,7 @@ type MeshHeader = Pick<SolidMesh, "minSicn" | "coarsening" | "stretching" | "str
   nodes: number;
   tets: number;
   triangles: number;
+  faceCount?: number;
   /** Left out where none were asked for. */
   faceSizes?: FaceSizeMade[];
   /** These three only with `bodies`. One more array follows the others then. */
@@ -290,7 +307,7 @@ type MeshHeader = Pick<SolidMesh, "minSicn" | "coarsening" | "stretching" | "str
 
 function decodeMesh(answer: ArrayBuffer): SolidMesh {
   const { header, start } = headerOf<MeshHeader>(answer);
-  const { nodes, tets, triangles, minSicn, coarsening, stretching, straightened, faceSizes = [], faces, bodies, hiddenFaces, walls, lines, joined } = header;
+  const { nodes, tets, triangles, faceCount, minSicn, coarsening, stretching, straightened, faceSizes = [], faces, bodies, hiddenFaces, walls, lines, joined } = header;
   const tetStart = start + 24 * nodes;
   const triangleStart = tetStart + 40 * tets;
   const faceStart = triangleStart + 24 * triangles;
@@ -299,6 +316,7 @@ function decodeMesh(answer: ArrayBuffer): SolidMesh {
     tets: new Uint32Array(answer, tetStart, 10 * tets),
     triangles: new Uint32Array(answer, triangleStart, 6 * triangles),
     faces: new Uint32Array(answer, faceStart, triangles),
+    ...(faceCount !== undefined && { faceCount }),
     ...(bodies && { sources: faces, bodies, tetBodies: new Uint32Array(answer, faceStart + 4 * triangles, tets), hiddenFaces }),
     ...(walls && { walls }),
     ...(lines && { lines }),

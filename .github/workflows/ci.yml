@@ -116,3 +116,45 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm build:core
           pnpm --filter @openfea/mesher test:accuracy
+
+  # `packages/engine` is the mesher and the solver for other apps, which install
+  # its committed files from a commit. This job proves that they come from the
+  # committed sources, and proves the package as another app gets it: packed,
+  # in an empty project, in Node and in a worker of Chrome under a strict
+  # Content-Security-Policy, and against the meshes and results of the app.
+  #
+  # Every change that reaches the package changes `packages/engine/lib`, so the
+  # proof runs only then. `mesher.wasm` is compiled again when its sources changed.
+  # On main all of it runs, because a push can have several commits.
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: sources
+        run: |
+          rust=(libs/Cargo.toml libs/Cargo.lock libs/rust-toolchain.toml libs/openfea-cad libs/openfea-mesher/crates libs/openfea-engine/scripts packages/engine/lib/mesher.wasm packages/engine/THIRD_PARTY_NOTICES.md .github/workflows/ci.yml)
+          package=(packages/engine libs/openfea-engine libs/openfea-mesher/qualification libs/openfea-mesher/accuracy libs/openfea-cad/src/generated .github/workflows/ci.yml)
+          has_changed() { [ "$GITHUB_EVENT_NAME" = push ] || ! git diff --quiet HEAD^1 -- "$@"; }
+          has_changed "${rust[@]}" && echo "rust=true" >> "$GITHUB_OUTPUT"
+          has_changed "${package[@]}" && echo "proof=true" >> "$GITHUB_OUTPUT"
+          true
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm build:core
+      - if: ${{ !steps.sources.outputs.rust }}
+        run: pnpm --filter @openfea/engine-source check:js
+      - if: steps.sources.outputs.rust
+        run: |
+          (cd libs/openfea-cad && rustup toolchain install)
+          pnpm --filter @openfea/engine-source check
+      - if: steps.sources.outputs.proof
+        run: |
+          pnpm --filter @openfea/engine-source proof
+          pnpm --filter @openfea/engine-source proof:app

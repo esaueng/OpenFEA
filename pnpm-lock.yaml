@@ -184,6 +184,39 @@ importers:
         specifier: workspace:*
         version: link:../../packages/kernel
 
+  libs/openfea-engine:
+    devDependencies:
+      '@openfea/cad':
+        specifier: workspace:*
+        version: link:../openfea-cad
+      '@openfea/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@openfea/core-adapter':
+        specifier: workspace:*
+        version: link:../openfea-core-adapter
+      '@openfea/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@openfea/mesh-intake':
+        specifier: workspace:*
+        version: link:../openfea-mesh-intake
+      '@openfea/schema':
+        specifier: workspace:*
+        version: link:../openfea-schema
+      '@openfea/solve-pipeline':
+        specifier: workspace:*
+        version: link:../openfea-solve-pipeline
+      '@openfea/solver-cpu':
+        specifier: workspace:*
+        version: link:../../packages/solver-cpu
+      '@openfea/units':
+        specifier: workspace:*
+        version: link:../openfea-units
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+
   libs/openfea-materials:
     dependencies:
       '@openfea/schema':
@@ -284,6 +317,8 @@ importers:
   libs/openfea-units: {}
 
   packages/core: {}
+
+  packages/engine: {}
 
   packages/examples:
     dependencies:

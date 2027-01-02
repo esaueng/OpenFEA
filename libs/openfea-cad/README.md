@@ -50,6 +50,11 @@ exact faces. `doubts` says what of it is a guess.
 
 Calls block the calling thread; run them in a worker.
 
+`createArenaMesher(wasmBytes)` has only `meshArena`, for a body of Remus in the
+bytes of its `serializeSolids`. It also works with the file built without the
+feature `step`, which is a quarter of the size: the `mesher.wasm` of
+[`packages/engine`](../../packages/engine).
+
 ## Change the Rust sources, or the version of Remus
 
 `../Cargo.toml` pins one commit of Remus. The first build downloads its history.
@@ -61,7 +66,9 @@ pnpm exec vitest run libs/openfea-cad
 ```
 
 `build:wasm` rewrites `src/generated`; commit it with the sources, also after a
-change in `libs/openfea-mesher/crates`, which is part of the same file. The `cad`
+change in `libs/openfea-mesher/crates`, which is part of the same file. The same
+sources are in `packages/engine`, so run its build too
+(`pnpm --filter @openfea/engine-source build`). The `cad`
 job in CI builds the same commit again and fails when the bytes differ.
 
 The script compiles Remus for a small file and the mesher for speed, because every

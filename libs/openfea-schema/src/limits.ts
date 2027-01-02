@@ -15,3 +15,12 @@ export const MAX_MODE_COUNT = 30;
 export const MAX_SWEEP_FREQUENCIES = 2_000;
 export const MAX_LOAD_STEPS = 200;
 export const MAX_RESULT_UNIT_LENGTH = 32;
+
+/**
+ * Relative residual above which a linear solve is worth a warning. On the
+ * cantilever and beam samples a residual of 1e-6 moves the displacements by
+ * about 1e-10 of their maximum. A part a thousand times worse conditioned would
+ * still be far inside its own mesh error at this level, which is also where
+ * commercial iterative solvers stop by default.
+ */
+export const SIGNIFICANT_RELATIVE_RESIDUAL = 1e-6;

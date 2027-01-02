@@ -52,6 +52,12 @@ Calls block the calling thread; run them in a worker. `createKernel` starts
 helper threads where the page is cross-origin isolated, and falls back to one
 thread otherwise.
 
+A program that has the compiled code as a file of its own sets the import
+condition `openfea-host`. The package then embeds nothing, and the program calls
+`setKernelModule` with the compiled module before the first kernel, and
+`setKernelMemoryBudget` of `@openfea/kernel/memory` if it allows less than 4 GiB.
+`packages/engine` does this.
+
 ## Change the Rust sources
 
 ```sh
