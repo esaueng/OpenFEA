@@ -2,7 +2,7 @@
 // stays at 60k "until the typed-array builder and a WebKit target-scale run
 // land" — this is that run, automated). Drives the ?solveBench=1 harness
 // (apps/openfea-web/src/workers/solveBenchHarness.ts) through a REAL
-// gmsh-wasm mesh + solve-worker solve at ~99.3k DOFs in:
+// mesh by our own mesher + solve-worker solve at ~97.8k DOFs in:
 //   1. headless Chrome via CDP (V8), and
 //   2. Playwright WebKit (JavaScriptCore — the iOS-class engine the staged
 //      cap was waiting on; earlier solve benchmarks were V8-only).
@@ -11,12 +11,13 @@
 //   - both engines complete the solve with ok:true and all sanity flags true
 //     (finite positive maxStress/maxDisplacement, reaction within 1% of the
 //     applied 500 N);
-//   - both engines solved the SAME model: identical DOF count, inside the
-//     90k..100k band;
+//   - both engines solved the SAME model, meshed by our own mesher: identical
+//     DOF count, inside the 90k..100k band;
 //   - cross-engine result parity: maxStress / maxDisplacement / reactionForce
 //     match within 1e-6 relative;
 //   - wall time per engine under SOLVE_BENCH_MAX_MS (default 120 s ~= 3x the
-//     measured 2026-07 baseline: Chrome ~13 s, WebKit ~40 s solve wall time);
+//     measured 2026-07 baseline: Chrome ~13 s, WebKit ~40 s solve wall time;
+//     2027-01 on Linux both take ~3 s);
 //   - memory stays inside the measured envelope, on two separate metrics:
 //     (a) JS-heap peak (the plan's stop metric) under MEMORY_STOP_BYTES
 //         (1.5 GB). Chrome does not expose performance.memory inside dedicated
@@ -26,12 +27,10 @@
 //         (49 MB heap + 560 MB typed arrays) — 40% of the stop line.
 //     (b) whole-renderer kernel phys_footprint_peak (plus ps-RSS fallback)
 //         under MEMORY_STOP_PROCESS_BYTES (2 GB). Measured healthy baseline
-//         2026-07: 1.62 GB lifetime peak for the full bench tab — of which
-//         1.14 GB is reached during gmsh-wasm MESHING, before any solve
-//         starts (meshing density is not gated by maxDofs and peaks the same
-//         today at the 60k cap; the 60k-counterfactual bench peaked 1.13 GB).
-//         The 2 GB tripwire exists to catch a regression that blows past this
-//         measured envelope, not to re-litigate the meshing cost.
+//         2026-07, with meshes by Gmsh on macOS: 1.62 GB lifetime peak for the
+//         full bench tab, 1.14 GB of it while meshing. With our own mesher
+//         2027-01 on Linux: 0.9 GB peak RSS. The 2 GB tripwire exists to
+//         catch a regression that blows past the first envelope.
 //
 // Usage (Node >= 22; Chrome installed; playwright-webkit in a SCRATCH dir,
 // never in repo deps — pass PLAYWRIGHT_WEBKIT_DIR or let the script
@@ -143,8 +142,8 @@ async function connectCdp() {
 
 /**
  * Peak RSS (bytes) of the single largest live descendant of `rootPid` right
- * now. Chrome's renderer (which hosts the solve worker heap and the gmsh wasm
- * memory) dominates its process tree, so polling this during the bench gives
+ * now. Chrome's renderer (which hosts the solve worker heap and the wasm memory
+ * of the mesher) dominates its process tree, so polling this during the bench gives
  * an honest process-level peak-memory upper bound for the tab.
  */
 function maxDescendantRss(rootPid) {
@@ -214,7 +213,7 @@ async function runChromeBench() {
     await send("Page.navigate", { url: BENCH_URL });
 
     // Phase-boundary footprint snapshot: the kernel peak up to the moment the
-    // solve starts covers page load + occt + gmsh meshing + model build, so
+    // solve starts covers page load + occt + meshing + model build, so
     // final-peak > pre-solve-peak proves the SOLVE phase drove the maximum.
     let preSolveFootprintPeakBytes;
     let sawSolvingPhase = false;
@@ -265,6 +264,9 @@ page.on("console", (msg) => {
   if (text.includes("[solveBench]")) console.error("[webkit console] " + text.slice(0, 300));
 });
 page.on("pageerror", (error) => console.error("[webkit pageerror] " + String(error).slice(0, 400)));
+// Turns the HTTP cache off. \`vite preview\` answers a repeated request with a
+// 304 without its Cross-Origin-Embedder-Policy, and WebKit then blocks the worker.
+await page.route("**/*", (route) => route.continue());
 await page.goto(url);
 const started = Date.now();
 let result = null;
@@ -385,6 +387,7 @@ function engineGates(label, result, gates) {
     gates.push(`${label}: bench failed: ${result.error.split("\n")[0]}`);
     return;
   }
+  if (result.mesher !== "openfea") gates.push(`${label}: the mesh is by ${result.mesher}, not by our own mesher`);
   if (result.dofs < 90_000 || result.dofs > 100_000) gates.push(`${label}: dofs ${result.dofs} outside the 90k..100k target band`);
   if (result.appliedLimitMaxDofs !== 1_000_000) gates.push(`${label}: bench ran under maxDofs ${result.appliedLimitMaxDofs}, expected the current 1000000-DOF product ceiling`);
   if (!result.sanity.finiteMaxStress) gates.push(`${label}: maxStress not finite/positive`);
@@ -446,7 +449,7 @@ try {
   if (chromeHeapPeakBytes > MEMORY_STOP_BYTES) {
     gates.push(`STOP: Chrome JS-heap peak ${megabytes(chromeHeapPeakBytes)} exceeds ${megabytes(MEMORY_STOP_BYTES)} — keep the 60k default instead of flipping`);
   }
-  // Gate (b): whole-renderer regression tripwire against the measured 1.62 GB
+  // Gate (b): whole-renderer regression tripwire against the measured
   // envelope (see header) — kernel footprint peak preferred, ps RSS fallback.
   const chromeProcessPeakBytes = chromeResult?.ok
     ? chromeResult.memory.rendererFootprintPeakBytes ?? chromeResult.memory.rendererPeakRssBytes ?? 0
@@ -455,7 +458,7 @@ try {
     gates.push("Chrome run produced no memory measurement at all; the memory stop-gates cannot be evaluated");
   }
   if (chromeProcessPeakBytes > MEMORY_STOP_PROCESS_BYTES) {
-    gates.push(`STOP: Chrome renderer peak ${megabytes(chromeProcessPeakBytes)} exceeds the ${megabytes(MEMORY_STOP_PROCESS_BYTES)} regression tripwire (measured healthy envelope: 1.62 GB incl. gmsh meshing)`);
+    gates.push(`STOP: Chrome renderer peak ${megabytes(chromeProcessPeakBytes)} exceeds the ${megabytes(MEMORY_STOP_PROCESS_BYTES)} regression tripwire (measured healthy envelope: 1.62 GB footprint on macOS, 0.9 GB RSS on Linux)`);
   }
   const chromePeakBytes = Math.max(chromeHeapPeakBytes, chromeProcessPeakBytes);
 
