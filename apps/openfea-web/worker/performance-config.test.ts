@@ -5,12 +5,17 @@ import { parseJsonc } from "../../../scripts/verify-cloudflare-config.mjs";
 
 function readJson(path: string) {
   return parseJsonc(readFileSync(resolve(__dirname, path), "utf8"), path) as {
+    observability?: { issues?: { enabled?: boolean } };
     compatibility_flags?: string[];
     assets?: { run_worker_first?: string[] };
   };
 }
 
 describe("Cloudflare Worker performance config", () => {
+  test("enables Worker Issues on the production service", () => {
+    expect(readJson("../../../wrangler.jsonc").observability?.issues?.enabled).toBe(true);
+  });
+
   test("runs the Worker script only for the app page, API and health routes", () => {
     // wrangler.containers.jsonc and wrangler.local-first.jsonc were removed
     // with the cloud retirement (B4b); only the production and static

@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import { downloadDiagnosticReport } from '../analytics';
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { downloadDiagnosticReport, hasVisitConsent, setVisitConsent, subscribeVisitConsent } from '../analytics';
 import { CloudUpload, Download, HardDrive, X } from "lucide-react";
 import type { CloudBackupPreference } from "../cloudBackup";
 import "../styles/storage.css";
@@ -17,6 +17,8 @@ interface ProjectStorageNoticeProps {
 }
 
 export function ProjectStorageNotice({ preference, busy, recoveryNeeded, analyticsEnabled, onChooseCloud, onChooseLocal, onAnalyticsEnabledChange, onDownloadProject, onDismiss }: ProjectStorageNoticeProps) {
+  const visits = useSyncExternalStore(subscribeVisitConsent, hasVisitConsent, () => false);
+  const [visitError, setVisitError] = useState(false);
   const title = preference === "cloud"
     ? recoveryNeeded ? "Encrypted recovery is on" : "Encrypted recovery is ready"
     : preference === "local"
@@ -111,7 +113,12 @@ export function ProjectStorageNotice({ preference, busy, recoveryNeeded, analyti
       </label>
       <button className="secondary" type="button" disabled={!analyticsEnabled} onClick={downloadDiagnosticReport}>Download diagnostic report</button>
       <small>Report contains only allowlisted counts from this page since opt-in. Among them is how many meshes were made. That count is only in the report and is never sent. Review the JSON before sharing it yourself. No automatic upload.</small>
-      <small>Remembered in this browser. Change it anytime from Storage in the project menu. Without this choice, OpenFEA counts only how often it is opened, as a daily total for everyone, and how its server responds. Nothing is stored in your browser for that and nobody is identified. Do Not Track and Global Privacy Control turn off the count of opens.</small>
+      <small>Remembered in this browser. Change it anytime from Storage in the project menu. Without either analytics choice, OpenFEA counts only how often it is opened, as a daily total for everyone, and how its server responds. Nothing is stored in your browser for that and nobody is identified. Do Not Track and Global Privacy Control turn off the count of opens.</small>
+      <label className="storage-analytics-toggle">
+        <input type="checkbox" checked={visits} onChange={(event) => setVisitError(!setVisitConsent(event.currentTarget.checked))} />
+        <span><strong>Count visits</strong><small>Count one pageview each time you open the app. Glimpse uses your IP address and browser information to distinguish visitors for one day and counts country, browser, operating system and device type. Totals are kept for 25 months. No project path, referrer or cookies. Off by default. Do Not Track and Global Privacy Control pause it.</small></span>
+      </label>
+      {visitError && <small role="status">Could not save this choice. Visit counting is off on this page. Clear site storage to remove any previous choice.</small>}
     </aside>
   );
 }

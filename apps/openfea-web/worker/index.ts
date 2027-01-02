@@ -117,7 +117,9 @@ export default {
       status = response.status;
       return response;
     } finally {
-      if (path.startsWith("/api/") && !path.startsWith("/api/glimpse/")) {
+      // Only the live backup API measures service health. A missing backup
+      // is a real lookup, unlike an unknown URL or a retired solver route.
+      if (projectBackupId(path)) {
         ctx?.waitUntil(countApi(env, status, performance.now() - started));
       }
     }
@@ -341,7 +343,7 @@ function securityHeaders(): Record<string, string> {
       "script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
-      "connect-src 'self'",
+      "connect-src 'self' https://glimpse.esau.app/t/event",
       "worker-src 'self' blob:",
       "object-src 'none'",
       "base-uri 'self'",

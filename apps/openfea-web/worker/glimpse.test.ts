@@ -32,6 +32,19 @@ describe('Glimpse privacy boundary',()=>{
     await handleGlimpseUsage(request(),env); await countApi(env,500,1400); expect(record).not.toHaveBeenCalled();
     await expect(countApi({},500,1)).resolves.toBeUndefined();
   });
+  it('measures the backup API without counting unknown paths', async () => {
+    const { record, env } = setup();
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (work: Promise<unknown>) => pending.push(work) } as unknown as ExecutionContext;
+    const get = (path: string) => worker.fetch(new Request('https://fea.esau.app' + path), env as unknown as Env, ctx);
+    expect((await get('/api/unknown')).status).toBe(404);
+    expect(pending).toHaveLength(0);
+    expect(record).not.toHaveBeenCalled();
+    // The test environment deliberately has no backup binding.
+    expect((await get('/api/project-backups/example')).status).toBe(503);
+    await Promise.all(pending);
+    expect(record.mock.calls.map(([metric]) => metric.event)).toEqual(['api_request', 'api_latency', 'api_error']);
+  });
   it('records only fixed backend counters and coarse latency; collector failures never affect operations',async()=>{
     const {record,env}=setup();await countApi(env,503,1500);
     expect(record.mock.calls.map(c=>c[0])).toEqual([{level:'basic',event:'api_request',bucket:'none'},{level:'basic',event:'api_latency',bucket:'1s_10s'},{level:'basic',event:'api_error',bucket:'none'}]);

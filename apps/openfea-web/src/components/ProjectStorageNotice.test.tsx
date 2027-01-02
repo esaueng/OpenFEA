@@ -92,6 +92,7 @@ describe("ProjectStorageNotice", () => {
     expect(html).toContain("only in the report and is never sent");
     expect(html).toContain("No automatic upload");
     expect(html).toContain('type="checkbox"');
+    expect(optedOut).toContain("Count visits");
     expect(optedOut).toContain("Optional usage analytics");
     // What is counted without the choice is said beside it.
     expect(optedOut).toContain("counts only how often it is opened");

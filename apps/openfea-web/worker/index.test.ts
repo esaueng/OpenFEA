@@ -198,6 +198,7 @@ describe("Cloudflare local-first worker", () => {
   });
 
   test.each([
+    ["GET", "/api/cloud-core/solve"],
     ["POST", "/api/cloud-core/runs"],
     ["POST", "/api/cloud-core/runs/run-1/start"],
     ["GET", "/api/cloud-core/runs/run-1/events"],
@@ -207,10 +208,15 @@ describe("Cloudflare local-first worker", () => {
     ["POST", "/api/cloud-fea/runs"],
     ["GET", "/api/cloud-fea/runs/run-1/results"],
     ["GET", "/api/cloud-fea/health"]
-  ])("retired cloud route %s %s returns an honest 410", async (method, path) => {
-    const response = await dispatchWorker(new Request(`https://fea.esau.app${path}`, { method }), createEnv());
+  ])("retired cloud route %s %s returns an honest 410 without recording an API request", async (method, path) => {
+    const record = vi.fn().mockResolvedValue(undefined);
+    const waitUntil = vi.fn();
+    const env = { ...createEnv(), GLIMPSE_BASIC_ENABLED: "true", GLIMPSE: { record, fetch: vi.fn(), connect: vi.fn() } };
+    const response = await worker.fetch(new Request(`https://fea.esau.app${path}`, { method }), env, { waitUntil } as unknown as ExecutionContext);
     const body = await response.json() as { error?: string; retired?: boolean; solverRuntime?: string };
 
+    expect(waitUntil).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
     expect(response.status).toBe(410);
     expect(body.retired).toBe(true);
     expect(body.solverRuntime).toBe("browser-openfea-core");
@@ -413,6 +419,9 @@ describe("Cloudflare local-first worker", () => {
     const response = await dispatchWorker(new Request("https://fea.esau.app/"), createEnv("<html></html>"));
 
     const workerCsp = response.headers.get("content-security-policy");
+    expect(workerCsp?.split("; ").filter((part) => part.startsWith("connect-src"))).toEqual([
+      "connect-src 'self' https://glimpse.esau.app/t/event"
+    ]);
     expect(workerCsp).toBeTruthy();
     expect(headersFile).toContain(`Content-Security-Policy: ${workerCsp}`);
     expect(headersFile).toContain("X-Content-Type-Options: nosniff");

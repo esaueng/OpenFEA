@@ -75,6 +75,7 @@
     { "tag": "v5-project-backup-daily-quota", "new_sqlite_classes": ["ProjectBackupDailyQuota"] }
   ],
   "observability": {
+    "issues": { "enabled": true },
     "enabled": false,
     "head_sampling_rate": 1,
     "logs": {
