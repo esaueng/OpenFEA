@@ -29,10 +29,12 @@ use remus_topology::explorer::solid_faces;
 use remus_topology::solid::SolidId;
 use remus_topology::Topology;
 use serde::{Deserialize, Serialize};
-use several::{BodyMade, WallMade};
+use several::{BodyMade, LineMade, WallMade};
 use std::collections::HashSet;
 
-pub use several::{BodiesMesh, Fuse, MeshedBody, Selection, Share, Shared, SharedWall, Touching};
+pub use several::{
+    BodiesMesh, Fuse, Joined, Line, MeshedBody, Selection, Share, Shared, SharedWall, Which,
+};
 
 /// A mesh of the only body of a file, in millimetres, or of that of a document, in its unit.
 #[derive(Debug)]
@@ -493,6 +495,12 @@ struct Header<'a> {
     /// Only where the bodies share nodes.
     #[serde(skip_serializing_if = "Option::is_none")]
     walls: Option<Vec<WallMade<'a>>>,
+    /// Only where such bodies touch along a line or at a point.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    lines: Vec<LineMade>,
+    /// Only where such bodies overlapped and were joined.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    joined: &'a [Joined],
 }
 
 impl<'a> Header<'a> {
@@ -710,6 +718,9 @@ pub unsafe extern "C" fn cad_mesh_arena(
 /// seen from the first of the two. `walls` of the header says which they are, and the
 /// bodies and faces on both sides. Each of `bodies` then counts all nodes that its
 /// elements have and its triangles on the outside.
+/// Bodies that touch along a line or at a point and have no wall in common share no
+/// nodes there, and `lines` of the header says which and where. With `"overlapping"`
+/// for `fuse` bodies that overlap are joined, which `joined` of the header says.
 ///
 /// # Safety
 /// `input` must come from `cad_alloc(length)` and hold `length` bytes, and
@@ -729,6 +740,14 @@ pub unsafe extern "C" fn cad_mesh_step_with(
             several::encode(&mesh_step_bodies(bytes, &options, &sizes, &selection))
         }
     })
+}
+
+/// Whether `fuse` can join bodies. A build that can not has no such call, which tells
+/// the caller before it has read a file.
+#[cfg(feature = "joining")]
+#[no_mangle]
+pub extern "C" fn cad_can_join() -> u32 {
+    1
 }
 
 /// The same for the arena document in `input`, with sizes in its unit and the

@@ -182,10 +182,11 @@ pub enum WallDefect {
         /// From this on they are apart.
         apart: f64,
     },
-    /// They touch where neither has a face on the other.
+    /// They touch, but not on one surface, and it is not certain that it is only along
+    /// a line or at a point.
     #[error(
-        "they touch only along a line or at a point, at ({}, {}, {}), and have no \
-         wall in common there",
+        "they touch at ({}, {}, {}), but their faces there do not fit each other \
+         closely enough for a common wall",
         at.0[0], at.0[1], at.0[2]
     )]
     Line {

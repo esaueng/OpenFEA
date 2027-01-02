@@ -161,10 +161,45 @@ describe("the mesh of a STEP part", { timeout: 120_000 }, () => {
     expect(requests).toEqual(["openfea", "openfea", "openfea", "gmsh"]);
   });
 
-  it("comes from Gmsh at once for a part in metres", async () => {
-    const { summary } = await mesh({ ...block, displayModel: { ...block.displayModel, dimensions: { x: 60, y: 40, z: 20, units: "m" } } }, { meshSettings: { preset: "medium", status: "not_started" } });
-    expect(requests).toEqual(["gmsh"]);
-    expect(summary).toMatchObject({ mesher: { name: "gmsh", reason: { code: "units" } }, density: { requestedMeshSizeMm: 3.74 } });
+  it("is the same one by ours for a project in metres as for one in millimetres", async () => {
+    const settings = { meshSettings: { preset: "medium", status: "not_started" } } as const;
+    const inUnits = async (units: "mm" | "m") => (await mesh({ ...block, displayModel: { ...block.displayModel, dimensions: { x: 60, y: 40, z: 20, units } } }, settings)).summary;
+    const [inMillimetres, inMetres] = [await inUnits("mm"), await inUnits("m")];
+    expect(requests).toEqual(["openfea", "openfea"]);
+    expect(inMetres.mesher).toEqual({ name: "openfea" });
+    expect(inMetres).toEqual(inMillimetres);
+  });
+
+  it("is a coarser one when none has few enough nodes, and says so", async () => {
+    const settings = { meshSettings: { preset: "fine", status: "not_started" } } as const;
+    const noMesh = () => Promise.reject(new CadRefusal("too-large", "no element size was found that needs at most 166666 nodes."));
+    const made = (payload: StepPayload) => runMeshOperation(intake, { id: "1", operation: "meshStepFile", payload }, () => {}, loadCadReaderFromDisk) as Promise<MeshWorkerResults["meshStepFile"]>;
+    answers.own = (payload) => (payloads.length === 1 ? noMesh() : made(payload));
+    const { summary, log } = await mesh(block, settings);
+    const [asked, next] = payloads.map(({ ownMesher, curvatureSegments }) => ({ ...ownMesher!, curvatureSegments }));
+    expect(requests).toEqual(["openfea", "openfea"]);
+    expect(next!.sizeMm).toBeGreaterThan(asked!.sizeMm);
+    expect([next!.maxNodes, next!.curvatureSegments]).toEqual([Math.floor(0.8 * asked!.maxNodes), 10]);
+    expect(summary.mesher).toEqual({ name: "openfea" });
+    expect(summary.quality).toBe("fine");
+    expect(summary.density).toMatchObject({ requestedMeshSizeMm: asked!.sizeMm, actualMeshSizeMm: next!.sizeMm, isAtNodeBudget: true });
+    expect(summary.warnings).toEqual([`No mesh was found for the fine preset with at most ${asked!.maxNodes.toLocaleString("en-US")} nodes, which is what can be solved here. This one is coarser, with elements up to ${next!.sizeMm} mm large. It shows the stress in less detail. The elements stay quadratic.`]);
+    expect(log).toContain("No mesh with few enough nodes was found. Trying a coarser one.");
+    expect(log.some((line) => GMSH_IS_NAMED.test(line))).toBe(false);
+
+    // The last one has half of the nodes, and after that it is Gmsh, which says nothing of a coarser mesh.
+    payloads.length = requests.length = 0;
+    answers.own = noMesh;
+    const byGmsh = await mesh(block, settings);
+    expect(requests).toEqual(["openfea", "openfea", "openfea", "gmsh"]);
+    expect(payloads.slice(0, 3).map(({ ownMesher }) => ownMesher!.maxNodes / asked!.maxNodes)).toEqual([1, expect.closeTo(0.8, 4), expect.closeTo(0.5, 4)]);
+    expect(byGmsh.summary).toMatchObject({ mesher: { name: "gmsh", reason: { code: "too-large" } }, warnings: [] });
+
+    // Other faults do not go away with larger elements.
+    payloads.length = requests.length = 0;
+    answers.own = () => Promise.reject(new CadRefusal("unmeshed", "face 3 has no mesh."));
+    await mesh(block, settings);
+    expect(requests).toEqual(["openfea", "gmsh"]);
   });
 
   it("is not asked of Gmsh once the user has stopped it", async () => {

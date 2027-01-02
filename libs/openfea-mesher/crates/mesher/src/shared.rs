@@ -16,6 +16,10 @@
 //!    alone. `apart` looks that there is nothing else where they are close, and
 //!    `clash` that their elements do not overlap in a small gap. Where they would the
 //!    faces there get smaller elements.
+//! 7. Parts that touch only along a line or at a point somewhere are not joined
+//!    there. A row of common nodes would be a hinge, which carries a force and no
+//!    moment, and its stress has no limit. So they get nodes of their own at that
+//!    place, and [`SharedMesh::lines`] says where it is.
 
 use std::cell::Cell;
 use std::sync::Arc;
@@ -25,7 +29,7 @@ use openfea_tetra::math::{HashMap, HashSet, Point3};
 use crate::apart;
 use crate::attempt::{Coarsening, Faults, is_about_the_part, is_too_large};
 use crate::carrier::distance;
-use crate::clash::{Clash, Skin, clash};
+use crate::clash::{Clash, FacePair, Skin, clash};
 use crate::cut::CutPart;
 use crate::error::WallDefect;
 use crate::local::{self, FaceSize, Local, OnFaces, SizedFace, outcomes_on};
@@ -75,6 +79,9 @@ pub struct SharedMesh {
     pub parts: Vec<SharedPart>,
     /// The regions where two parts touch.
     pub walls: Vec<Wall>,
+    /// The parts that touch somewhere without a wall, in ascending order. They share no
+    /// node there.
+    pub lines: Vec<Line>,
     /// Set when the sizes were enlarged to stay within the node limit, which is for
     /// all parts together.
     pub coarsened: Option<Coarsening>,
@@ -103,13 +110,22 @@ pub struct Wall {
     pub triangles: [Vec<u32>; 2],
 }
 
+/// Two parts that touch along a line or at a point, where nothing joins them. They may
+/// have a wall in common elsewhere, or be joined through other parts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Line {
+    /// The parts, in ascending order.
+    pub parts: [usize; 2],
+    /// Such a place. There can be more.
+    pub at: Point3,
+}
+
 /// Mesh several parts, each with its own sizes on faces, with the same nodes where
 /// they touch. [`MeshOptions::max_nodes`] is for all together.
 ///
 /// # Errors
 /// As for one part, with the places in `parts` of those that it is about. Parts that
-/// overlap, that touch where they have no wall in common, or that are too close to be
-/// apart are refused: see [`WallDefect`].
+/// overlap, or that are too close to be apart, are refused: see [`WallDefect`].
 pub fn mesh_shared_with(
     parts: &[(&dyn Part, &[FaceSize])],
     options: &MeshOptions,
@@ -147,7 +163,7 @@ pub fn mesh_shared_within(
         cuts.push(cut.map_err(|error| (vec![k], error.into()))?);
     }
     let regions = regions(&layout, &cuts);
-    hold_together(&layout, &cuts, &regions)?;
+    let lines = without_wall(&layout, &cuts, &regions);
     let mut ready = Vec::with_capacity(parts.len());
     for (k, (cut, (_, faces))) in cuts.iter().zip(parts).enumerate() {
         let prepared = Prepared::of_cut(cut).map_err(|error| (vec![k], error))?;
@@ -169,6 +185,7 @@ pub fn mesh_shared_within(
         whole: &whole,
         ready,
         regions,
+        lines,
         clash: Cell::new(None),
     };
     all.search(options)
@@ -212,13 +229,17 @@ fn regions(layout: &Layout<'_>, cuts: &[CutPart<'_, '_>]) -> Vec<Region> {
     out
 }
 
-/// Refuse parts that have an edge or a corner in common, but no wall there and none
-/// with other parts that leads from one to the other.
-fn hold_together(
-    layout: &Layout<'_>,
-    cuts: &[CutPart<'_, '_>],
-    regions: &[Region],
-) -> Result<(), Fault> {
+/// Two parts that touch somewhere without a wall.
+#[derive(Debug, Clone)]
+struct Touch {
+    line: Line,
+    /// The faces that do.
+    faces: Vec<FacePair>,
+}
+
+/// The parts that have an edge or a corner in common, but no wall there and none with
+/// other parts that leads from one to the other.
+fn without_wall(layout: &Layout<'_>, cuts: &[CutPart<'_, '_>], regions: &[Region]) -> Vec<Touch> {
     // The edges of each region, with the corners at their ends.
     let mut at_piece: HashMap<u32, Vec<[usize; 2]>> = HashMap::default();
     let mut at_corner: HashMap<u32, Vec<[usize; 2]>> = HashMap::default();
@@ -233,31 +254,46 @@ fn hold_together(
     }
     let mut with: Vec<HashSet<usize>> = vec![HashSet::default(); layout.corners.len()];
     let apart = |parts: &[usize], walls: Option<&Vec<[usize; 2]>>| {
-        let walls = walls.into_iter().flatten().copied();
-        let first = together(cuts.len(), walls);
-        let other = parts.iter().find(|p| first[**p] != first[parts[0]]);
-        other.map(|other| vec![parts[0].min(*other), parts[0].max(*other)])
+        let first = together(cuts.len(), walls.into_iter().flatten().copied());
+        let all = parts
+            .iter()
+            .flat_map(|a| parts.iter().map(move |b| [*a, *b]));
+        let all = all.filter(|[a, b]| a < b && first[*a] != first[*b]);
+        all.collect::<Vec<_>>()
     };
+    // The faces of a part with one of these pieces on their border.
+    let faces = |part: usize, is_there: &dyn Fn(u32) -> bool| {
+        let own = cuts[part].patches.iter();
+        let own = own.filter(|patch| patch.border.iter().any(|side| is_there(side.0)));
+        own.map(|patch| (part, patch.face)).collect::<Vec<_>>()
+    };
+    let touch = |parts: [usize; 2], at: Point3, is_there: &dyn Fn(u32) -> bool| {
+        let [own, other] = parts.map(|part| faces(part, is_there));
+        let pairs = own.iter().flat_map(|a| other.iter().map(move |b| [*a, *b]));
+        Touch {
+            line: Line { parts, at },
+            faces: pairs.collect(),
+        }
+    };
+    let mut out = Vec::new();
     for (number, piece) in (0..).zip(&layout.pieces) {
         for corner in piece.ends {
             with[corner as usize].extend(&piece.parts);
         }
-        if let Some(parts) = apart(&piece.parts, at_piece.get(&number)) {
+        for parts in apart(&piece.parts, at_piece.get(&number)) {
             let at = piece.carrier.at(0.5 * piece.carrier.length());
-            return Err((parts, WallDefect::Line { at }.into()));
+            out.push(touch(parts, at, &|piece| piece == number));
         }
     }
     for (corner, parts) in (0..).zip(with) {
-        let mut parts: Vec<usize> = parts.into_iter().collect();
-        parts.sort_unstable();
-        if parts.len() > 1
-            && let Some(parts) = apart(&parts, at_corner.get(&corner))
-        {
+        let parts: Vec<usize> = parts.into_iter().collect();
+        for parts in apart(&parts, at_corner.get(&corner)) {
             let at = layout.corners[corner as usize];
-            return Err((parts, WallDefect::Line { at }.into()));
+            let ends = |piece: u32| layout.pieces[piece as usize].ends.contains(&corner);
+            out.push(touch(parts, at, &ends));
         }
     }
-    Ok(())
+    out
 }
 
 /// A part with its cut faces and its options.
@@ -273,6 +309,8 @@ struct Parts<'c, 'p, 'a, 'f> {
     whole: &'p [Prepared<'a>],
     ready: Vec<Ready<'c, 'p, 'a, 'f>>,
     regions: Vec<Region>,
+    /// Where they have a common edge or corner without a wall.
+    lines: Vec<Touch>,
     /// The last place where elements of two parts overlapped.
     clash: Cell<Option<Fault>>,
 }
@@ -313,12 +351,25 @@ struct Surfaces<'c> {
     positions: Vec<Point3>,
     /// The sizes that all parts asked for.
     demands: Vec<SizeDemand>,
+    /// Where faces touch without a common edge.
+    lines: Vec<Touch>,
 }
 
 /// A mesh of all parts before the last checks.
 struct Made {
     positions: Vec<Point3>,
     parts: Vec<(QuadraticMesh, Vec<u32>, f64)>,
+    /// All places where parts touch without a wall.
+    lines: Vec<Touch>,
+}
+
+/// Nodes that become several, because nothing joins the parts there.
+#[derive(Default)]
+struct Split {
+    /// The new number of a node in a part.
+    nodes: HashMap<(usize, u32), u32>,
+    /// The node that each new one is a copy of.
+    copies: Vec<u32>,
 }
 
 impl Made {
@@ -335,6 +386,56 @@ impl Made {
             triangles: triangles.collect(),
             owners: owners.collect(),
         }
+    }
+
+    /// The nodes that parts have in common without a wall between them that has the
+    /// node too. The first of them keeps it.
+    fn split(&self) -> Split {
+        let mut out = Split::default();
+        if self.lines.is_empty() {
+            return out;
+        }
+        let mut owners: HashMap<u32, Vec<usize>> = HashMap::default();
+        let mut seen: HashMap<[u32; 6], usize> = HashMap::default();
+        let mut walls: HashMap<u32, Vec<[usize; 2]>> = HashMap::default();
+        for (k, (mesh, nodes, _)) in self.parts.iter().enumerate() {
+            for t in &mesh.triangles {
+                let mut ids = t.map(|v| nodes[v as usize]);
+                for id in ids {
+                    let own = owners.entry(id).or_default();
+                    if own.last() != Some(&k) {
+                        own.push(k);
+                    }
+                }
+                ids.sort_unstable();
+                if let Some(other) = seen.insert(ids, k) {
+                    for id in ids {
+                        walls.entry(id).or_default().push([other, k]);
+                    }
+                }
+            }
+        }
+        let mut common: Vec<_> = owners.into_iter().filter(|(_, p)| p.len() > 1).collect();
+        common.sort_unstable();
+        for (id, parts) in common {
+            let walls = walls.get(&id).into_iter().flatten().copied();
+            let first = together(self.parts.len(), walls);
+            let mut given = vec![(first[parts[0]], id)];
+            for part in parts {
+                let known = given.iter().find(|known| known.0 == first[part]);
+                let known = known.map(|known| known.1);
+                let number = known.unwrap_or_else(|| {
+                    out.copies.push(id);
+                    let new = (self.positions.len() + out.copies.len() - 1) as u32;
+                    given.push((first[part], new));
+                    new
+                });
+                if number != id {
+                    out.nodes.insert((part, id), number);
+                }
+            }
+        }
+        out
     }
 
     fn faults(&self) -> Vec<Faults> {
@@ -359,17 +460,20 @@ impl<'c> Parts<'c, '_, '_, '_> {
         for _ in 0..TRIES {
             let by = if others == 0 { 1.0 } else { OTHERS[others - 1] };
             let found = self.cured(by * factor, options.max_nodes, &mut extra);
+            let split = found
+                .as_ref()
+                .map_or_else(|_| Split::default(), Made::split);
             match found {
-                Ok(made) if made.positions.len() <= limit => {
+                Ok(made) if made.positions.len() + split.copies.len() <= limit => {
                     let used = (by * factor).max(1.0);
-                    match self.finished(made, options, used, needed) {
+                    match self.finished(made, &split, options, used, needed) {
                         Ok(mesh) => return Ok(mesh),
                         Err(fault) if is_about_the_part(&fault.1) => return Err(fault),
                         Err(fault) => last = Some((by * factor, fault)),
                     }
                 }
                 Ok(made) => {
-                    let nodes = made.positions.len();
+                    let nodes = made.positions.len() + split.copies.len();
                     if factor <= 1.0 && others == 0 {
                         needed = Some(nodes);
                     }
@@ -473,7 +577,10 @@ impl<'c> Parts<'c, '_, '_, '_> {
             if max_nodes.is_some_and(|limit| made.positions.len() > limit) {
                 return Ok(made);
             }
-            let Some(found) = clash(self.whole, &self.layout.groups, &made.skin(), extra) else {
+            let lines = made.lines.iter().flat_map(|touch| &touch.faces);
+            let lines = lines.copied().collect();
+            let found = clash(self.whole, &self.layout.groups, &made.skin(), &lines, extra);
+            let Some(found) = found else {
                 return Ok(made);
             };
             let Clash { parts, at, gap } = found;
@@ -505,12 +612,19 @@ impl<'c> Parts<'c, '_, '_, '_> {
             return Ok(Made {
                 positions: Vec::new(),
                 parts: Vec::new(),
+                lines: Vec::new(),
             });
         };
+        let lines = self.lines.iter().cloned().chain(surfaces.lines).collect();
         let field = SizeField::new(options.max_size, options.growth, surfaces.demands)
             .with(self.local(factor).map(Arc::new));
         let joined = Joined::new(solids, surfaces.ids, surfaces.positions, field);
-        joined.curved(&self.ready, max_nodes.unwrap_or(usize::MAX))
+        let (positions, parts) = joined.curved(&self.ready, max_nodes.unwrap_or(usize::MAX))?;
+        Ok(Made {
+            positions,
+            parts,
+            lines,
+        })
     }
 
     /// The sizes on the faces of all parts.
@@ -570,13 +684,28 @@ impl<'c> Parts<'c, '_, '_, '_> {
             match self.in_turn(factor, max_nodes, &demands, &given, again == AGAIN)? {
                 Ok(mut out) => {
                     out.demands = demands;
-                    apart::check(
+                    let lines = apart::check(
                         self.whole,
                         &self.layout.groups,
                         &out.all,
                         &out.ids,
                         &out.positions,
                     )?;
+                    let face = |part: usize, patch: u32| {
+                        let patches = &self.ready[part].cut.patches;
+                        (part, patches[patch as usize].face)
+                    };
+                    let lines = lines.into_iter().map(|line| {
+                        let ([a, b], [f, g]) = (line.parts, line.faces);
+                        Touch {
+                            line: Line {
+                                parts: line.parts,
+                                at: line.at,
+                            },
+                            faces: vec![[face(a, f), face(b, g)]],
+                        }
+                    });
+                    out.lines = lines.collect();
                     return Ok(out);
                 }
                 Err(more) => given.extend(more),
@@ -620,6 +749,7 @@ impl<'c> Parts<'c, '_, '_, '_> {
             ids: Vec::with_capacity(count),
             positions: Vec::new(),
             demands: Vec::new(),
+            lines: Vec::new(),
         };
         for k in 0..count {
             let fault = |error: MeshError| (vec![k], error);
@@ -875,7 +1005,8 @@ impl<'c> Parts<'c, '_, '_, '_> {
     /// The mesh with every part checked by itself, and the walls.
     fn finished(
         &self,
-        made: Made,
+        mut made: Made,
+        split: &Split,
         options: &MeshOptions,
         factor: f64,
         needed: Option<usize>,
@@ -902,10 +1033,22 @@ impl<'c> Parts<'c, '_, '_, '_> {
         }
         let walls = self.walls(&parts)?;
         self.refuse_double_nodes(&made.positions, &parts)?;
+        let copies = split.copies.iter().map(|id| made.positions[*id as usize]);
+        let copies: Vec<Point3> = copies.collect();
+        made.positions.extend(copies);
+        for (k, part) in parts.iter_mut().enumerate() {
+            for id in &mut part.nodes {
+                *id = split.nodes.get(&(k, *id)).copied().unwrap_or(*id);
+            }
+        }
+        let mut lines: Vec<Line> = made.lines.into_iter().map(|touch| touch.line).collect();
+        lines.sort_by_key(|line| line.parts);
+        lines.dedup_by_key(|line| line.parts);
         Ok(SharedMesh {
             positions: made.positions,
             parts,
             walls,
+            lines,
             coarsened: Coarsening::of(options, factor, needed),
         })
     }
@@ -1021,6 +1164,9 @@ const fn is_about_the_size(error: &MeshError) -> bool {
     )
 }
 
+/// All nodes, and each part with the numbers of its nodes and its exact volume.
+type Curved = (Vec<Point3>, Vec<(QuadraticMesh, Vec<u32>, f64)>);
+
 /// The meshes of all parts as one.
 struct Joined<'c> {
     mesh: SolidMesh<'c>,
@@ -1102,7 +1248,7 @@ impl<'c> Joined<'c> {
     }
 
     /// With ten-node elements, and taken apart.
-    fn curved(mut self, ready: &[Ready<'_, '_, '_, '_>], limit: usize) -> Result<Made, Fault> {
+    fn curved(mut self, ready: &[Ready<'_, '_, '_, '_>], limit: usize) -> Result<Curved, Fault> {
         let fault = |error: MeshError| (Vec::new(), error);
         let (bends, _) = self.mesh.unfold(limit.saturating_add_signed(-self.beside));
         let ten = self.mesh.curve(&bends).map_err(fault)?;
@@ -1179,10 +1325,7 @@ impl<'c> Joined<'c> {
             let mesh = mesh.checked().map_err(|error| (vec![k], error))?;
             parts.push((mesh, nodes, self.exact[k]));
         }
-        Ok(Made {
-            positions: ten.positions,
-            parts,
-        })
+        Ok((ten.positions, parts))
     }
 
     /// The part that each element is in. Elements with a common side are in one,
@@ -1446,37 +1589,183 @@ mod tests {
     }
 
     #[test]
-    fn what_shares_no_wall_is_refused_with_a_reason() {
+    fn parts_that_overlap_are_refused_with_a_reason() {
         let plate = || shapes::block([60.0, 40.0, 10.0]);
         let roller = || shapes::cylinder(6.0, 30.0).turned();
         let options = MeshOptions::new(8.0);
-        let found = defect(mesh(
-            &[plate(), roller().moved([15.0, 20.0, 16.0])],
-            &options,
-        ));
-        assert!(matches!(found.1, WallDefect::Line { .. }), "{found:?}");
-        assert_eq!(found.0, [0, 1]);
-        let found = defect(mesh(
-            &[plate(), roller().moved([15.0, 20.0, 12.0])],
-            &options,
-        ));
-        assert!(matches!(found.1, WallDefect::Overlap { .. }), "{found:?}");
-        // Blocks that touch along an edge, at a corner, and with a common end.
-        let edge = [plate(), plate().moved([60.0, 40.0, 0.0])];
-        let found = defect(mesh(&edge, &options));
-        assert!(matches!(found.1, WallDefect::Line { .. }), "{found:?}");
-        let corner = [plate(), plate().moved([60.0, 40.0, 10.0])];
-        let found = defect(mesh(&corner, &options));
-        assert!(matches!(found.1, WallDefect::Line { .. }), "{found:?}");
         let over = [plate(), plate().moved([50.0, 0.0, 0.0])];
-        let found = defect(mesh(&over, &options));
-        assert!(matches!(found.1, WallDefect::Overlap { .. }), "{found:?}");
         let inside = [
             plate(),
             shapes::block([10.0, 10.0, 4.0]).moved([20.0, 20.0, 3.0]),
         ];
-        let found = defect(mesh(&inside, &options));
-        assert!(matches!(found.1, WallDefect::Overlap { .. }), "{found:?}");
+        let sunk = [plate(), roller().moved([15.0, 20.0, 12.0])];
+        // Inside the plate, with a face or an edge on its surface.
+        let below = [plate(), roller().moved([15.0, 20.0, 4.0])];
+        for parts in [&over, &inside, &sunk, &below] {
+            let found = defect(mesh(parts, &options));
+            assert!(matches!(found.1, WallDefect::Overlap { .. }), "{found:?}");
+            assert_eq!(found.0, [0, 1]);
+        }
+    }
+
+    /// How often each place has a node, as a list of those with more than one.
+    fn doubled(made: &SharedMesh) -> Vec<Point3> {
+        let mut all: Vec<Point3> = made.positions.clone();
+        all.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        let pairs = all.windows(2).filter(|w| distance(w[0], w[1]) < 1e-9);
+        pairs.map(|w| w[0]).collect()
+    }
+
+    /// The parts that have a node in common, directly or through others.
+    fn joined(made: &SharedMesh) -> Vec<usize> {
+        let sets: Vec<HashSet<u32>> = made
+            .parts
+            .iter()
+            .map(|part| part.nodes.iter().copied().collect())
+            .collect();
+        let pairs = (1..sets.len()).flat_map(|b| (0..b).map(move |a| [a, b]));
+        let pairs = pairs.filter(|[a, b]| !sets[*a].is_disjoint(&sets[*b]));
+        together(sets.len(), pairs.collect::<Vec<_>>())
+    }
+
+    /// Where parts touch along a line or at a point each keeps its own nodes, and the
+    /// place is named.
+    #[test]
+    fn a_line_or_a_point_joins_nothing() {
+        let plate = || shapes::block([60.0, 40.0, 10.0]);
+        let roller = || shapes::cylinder(6.0, 30.0).turned();
+        type Case = (&'static str, [Shape; 2], [Option<f64>; 3]);
+        let cases: [Case; 7] = [
+            (
+                "roller",
+                [plate(), roller().moved([15.0, 20.0, 16.0])],
+                [None, Some(20.0), Some(10.0)],
+            ),
+            (
+                "roller beyond the plate",
+                [plate(), roller().moved([45.0, 20.0, 16.0])],
+                [None, Some(20.0), Some(10.0)],
+            ),
+            (
+                "roller flush with the plate",
+                [plate(), roller().moved([30.0, 20.0, 16.0])],
+                [None, Some(20.0), Some(10.0)],
+            ),
+            (
+                "ball",
+                [plate(), shapes::sphere(7.0, 16).moved([31.0, 17.0, 17.0])],
+                [Some(31.0), Some(17.0), Some(10.0)],
+            ),
+            (
+                "two rollers, crossed",
+                [
+                    roller().moved([0.0, 0.0, 0.0]),
+                    shapes::cylinder(6.0, 30.0).moved([13.0, 12.0, -15.0]),
+                ],
+                [Some(13.0), Some(6.0), Some(0.0)],
+            ),
+            (
+                "edges",
+                [plate(), plate().moved([60.0, 40.0, 0.0])],
+                [Some(60.0), Some(40.0), None],
+            ),
+            (
+                "corners",
+                [plate(), plate().moved([60.0, 40.0, 10.0])],
+                [Some(60.0), Some(40.0), Some(10.0)],
+            ),
+        ];
+        let mut faults = Vec::new();
+        for (name, parts, place) in cases {
+            for size in [3.0, 8.0, 20.0] {
+                let made = match mesh(&parts, &MeshOptions::new(size)) {
+                    Ok(made) => made,
+                    Err((_, error)) => {
+                        faults.push(format!("{name}, {size}: {error}"));
+                        continue;
+                    }
+                };
+                assert!(walls(&made).is_empty(), "{name}, {size}");
+                assert_eq!(joined(&made), [0, 1], "{name}, {size}");
+                let [line] = made.lines[..] else {
+                    panic!("{name}, {size}: {:?}", made.lines)
+                };
+                assert_eq!(line.parts, [0, 1]);
+                let off = |k: usize| place[k].map_or(0.0, |known| (line.at.0[k] - known).abs());
+                // Somewhere on a triangle there, whose middle is a little beside it.
+                if !(0..3).all(|k| off(k) < 0.05) {
+                    faults.push(format!("{name}, {size}: {:?}", line.at));
+                }
+            }
+        }
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
+
+    /// Three blocks in an L. The first and the last have only an edge in common, and the
+    /// one between them a wall with each. At that edge all three are joined. In the
+    /// second row nothing is between them there.
+    #[test]
+    fn a_line_between_parts_that_are_joined_elsewhere_stays_open() {
+        let block = |at: [f64; 3]| shapes::block([20.0, 20.0, 20.0]).moved(at);
+        let options = MeshOptions::new(6.0);
+        let corner = [
+            block([0.0, 0.0, 0.0]),
+            block([20.0, 0.0, 0.0]),
+            block([20.0, 20.0, 0.0]),
+        ];
+        let made = mesh(&corner, &options).unwrap();
+        assert!(made.lines.is_empty(), "{:?}", made.lines);
+        assert!(doubled(&made).is_empty());
+        // A bridge over two blocks that touch along an edge. At the top of that edge the
+        // bridge joins them, and below they are apart.
+        let bridge = [
+            block([0.0, 0.0, 0.0]),
+            block([20.0, 20.0, 0.0]),
+            shapes::block([40.0, 40.0, 10.0]).moved([0.0, 0.0, 20.0]),
+        ];
+        let made = mesh(&bridge, &options).unwrap();
+        assert_eq!(joined(&made), [0, 0, 0]);
+        assert_eq!(walls(&made).len(), 2);
+        let lines: Vec<_> = made.lines.iter().map(|line| line.parts).collect();
+        assert_eq!(lines, [[0, 1]]);
+        let twice = doubled(&made);
+        assert!(!twice.is_empty());
+        for p in twice {
+            assert!((p.0[0] - 20.0).abs() < 1e-9 && (p.0[1] - 20.0).abs() < 1e-9);
+            assert!(p.0[2] < 20.0 - 1e-9, "{p:?}");
+        }
+    }
+
+    /// What goes into the other part by more than what counts as touching is no line.
+    /// The roller is 30 mm long: up to 0.00012 mm it touches.
+    #[test]
+    fn a_roller_that_is_pressed_in_is_no_line() {
+        for size in [3.0, 8.0, 20.0] {
+            let pressed = |by: f64| {
+                let roller = shapes::cylinder(6.0, 30.0).turned();
+                let parts = [
+                    shapes::block([60.0, 40.0, 10.0]),
+                    roller.moved([15.0, 20.0, 16.0 - by]),
+                ];
+                mesh(&parts, &MeshOptions::new(size))
+            };
+            for by in [0.0, 1e-4, -1e-4] {
+                let made = pressed(by).unwrap_or_else(|(_, e)| panic!("{by}, {size}: {e}"));
+                assert_eq!(made.lines.len(), 1, "{by}, {size}");
+            }
+            for by in [1.8e-4, 1e-3, 0.02, 0.5] {
+                let found = defect(pressed(by));
+                let is_overlap = matches!(found.1, WallDefect::Overlap { .. });
+                assert!(is_overlap, "{by}, {size}: {found:?}");
+            }
+            for by in [-2e-4, -1e-3] {
+                let found = defect(pressed(by));
+                let is_gap = matches!(found.1, WallDefect::Gap { .. });
+                assert!(is_gap, "{by}, {size}: {found:?}");
+            }
+            let made = pressed(-2e-3).unwrap();
+            assert!(made.lines.is_empty());
+        }
     }
 
     /// The smaller block is 40 mm long, so up to 0.00016 they touch and from 0.0016 on

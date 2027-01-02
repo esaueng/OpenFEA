@@ -31,7 +31,6 @@ export function planBracketMesh(study: Study, mesher: MesherName = "openfea"): S
     structuralBodies: null,
     part: PART,
     mesher,
-    gmshReason: null,
     solver,
     sizing: meshSizingForPart({
       part: PART,

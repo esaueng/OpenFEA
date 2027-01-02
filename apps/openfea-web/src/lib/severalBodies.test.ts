@@ -35,7 +35,7 @@ describe("a study on our mesh", { timeout: 120_000 }, () => {
 
   it.each(BODY_STUDIES.filter(({ known }) => !known))("is refused, and Gmsh makes the mesh: $name", async ({ part, how }) => {
     const on = await part();
-    await expect(meshBy("openfea", on, bodyStudy(on, how))).rejects.toThrow(/^ours gave none: bodies 1 and 2: they (overlap|touch only along a line)/);
+    await expect(meshBy("openfea", on, bodyStudy(on, how))).rejects.toThrow(/^(ours gave none: bodies 1 and 2: they overlap|Bodies 1 and 2 touch only along a line)/);
     const { study } = await meshBy("gmsh", on, bodyStudy(on, how));
     expect(study.meshSettings.summary!.artifacts!.meshConnectivity).toEqual({ connectedComponents: 1 });
   });

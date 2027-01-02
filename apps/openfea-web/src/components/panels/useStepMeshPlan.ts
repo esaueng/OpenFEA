@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { geometrySourceForStudy } from "@openfea/core-adapter";
 import type { DisplayModel, Study } from "@openfea/schema";
 
 import { mesherOf } from "../../meshMaker";
@@ -25,5 +24,5 @@ export function useStepMeshPlan(study: Study, displayModel: DisplayModel): StepM
     };
   }, [registry]);
 
-  return useMemo(() => registry && planner ? { registry, plan: planner.planStepMesh(study, registry, geometrySourceForStudy(study, displayModel)?.units ?? "mm", mesherOf(study.meshSettings.summary)) } : null, [registry, planner, study, displayModel]);
+  return useMemo(() => registry && planner ? { registry, plan: planner.planStepMesh(study, registry, mesherOf(study.meshSettings.summary)) } : null, [registry, planner, study]);
 }

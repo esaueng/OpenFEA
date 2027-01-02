@@ -19,7 +19,8 @@ use openfea_tetra::math::{HashMap, Point3};
 use crate::carrier::{EdgeCarrier, FaceCarrier, distance};
 use crate::error::WallDefect;
 use crate::local::away;
-use crate::part::Triangulation;
+use crate::nearest::Patch;
+use crate::part::{Foot, Triangulation};
 use crate::prepare::{Prepared, TURN, extent_of};
 use crate::tree::{Box3, BoxTree, box_around};
 use crate::{MeshError, Vec3};
@@ -44,6 +45,12 @@ const MOST: usize = 20_000;
 /// The arc length is measured with straight pieces, which are this much shorter at
 /// most.
 const SHORT: f64 = 1.01;
+/// How close to the end of a spline a place is at it, as a part of its parameters.
+const AT_END: f64 = 1e-6;
+/// Places that tell whether two splines are one surface.
+const ENOUGH: usize = 3;
+/// Normals with a cosine above this are of one surface.
+const PARALLEL: f64 = 0.999;
 /// Places on a piece of an edge that are compared.
 const PLACES: [f64; 7] = [0.5, 0.25, 0.75, 0.1, 0.9, 0.03, 0.97];
 /// The finest triangulation to tell whether an edge is inside a face, as a part of
@@ -649,7 +656,7 @@ fn on_one_surface(parts: [&Prepared<'_>; 2], faces: [u32; 2], near: f64) -> Opti
     } else if is_on(1) {
         1
     } else {
-        return None;
+        return on_two_splines(carriers, [places(0).collect(), places(1).collect()], near);
     };
     let turns = places(k).filter_map(|foot| {
         let other = carriers[1 - k].project(foot.point, None)?;
@@ -659,6 +666,48 @@ fn on_one_surface(parts: [&Prepared<'_>; 2], faces: [u32; 2], near: f64) -> Opti
     turns
         .max_by(|a, b| a.abs().total_cmp(&b.abs()))
         .map(|turn| turn < 0.0)
+}
+
+/// The same for two splines that go on beyond each other, as two halves of a hole and
+/// of its pin do with seams in other places. A spline ends where its face does, so a
+/// place beyond that end tells nothing. All others have to be on the other one.
+fn on_two_splines(
+    carriers: [&FaceCarrier<'_>; 2],
+    places: [Vec<Foot>; 2],
+    near: f64,
+) -> Option<bool> {
+    let mut turns: Vec<f64> = Vec::new();
+    for (k, places) in places.iter().enumerate() {
+        let other = carriers[1 - k];
+        let patch = other.patch()?;
+        for place in places {
+            let foot = other.project(place.point, None)?;
+            if ends_at(patch, foot.uv) {
+                continue;
+            }
+            if distance(foot.point, place.point) > near {
+                return None;
+            }
+            turns.push(place.normal?.dot(foot.normal?));
+        }
+    }
+    if turns.len() < ENOUGH {
+        return None;
+    }
+    let most = turns
+        .into_iter()
+        .max_by(|a, b| a.abs().total_cmp(&b.abs()))?;
+    (most.abs() > PARALLEL).then_some(most < 0.0)
+}
+
+/// Whether a spline ends at these parameters. It does not where it closes.
+fn ends_at(patch: &dyn Patch, (u, v): (f64, f64)) -> bool {
+    let [(u0, u1), (v0, v1)] = patch.domain();
+    let is_at = |x: f64, from: f64, to: f64| (x - from).min(to - x) <= AT_END * (to - from);
+    let closes = |a: Point3, b: Point3, across: f64| distance(a, b) <= AT_END * across;
+    let across = distance(patch.at(u0, v0), patch.at(0.5 * (u0 + u1), 0.5 * (v0 + v1)));
+    (is_at(u, u0, u1) && !closes(patch.at(u0, v), patch.at(u1, v), across))
+        || (is_at(v, v0, v1) && !closes(patch.at(u, v0), patch.at(u, v1), across))
 }
 
 /// A face, to tell what is inside its borders.

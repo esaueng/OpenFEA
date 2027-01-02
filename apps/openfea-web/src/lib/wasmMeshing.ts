@@ -19,8 +19,9 @@ import {
 } from "../meshLocalSizing";
 import { geometrySourceForStudy, type CoreCloudGeometrySource } from "@openfea/core-adapter";
 import { countMeshMaker } from "../analytics";
-import { meshSourceOf, refusalOf, stretchingNotes, wasStopped } from "../meshMaker";
-import { unpackCoreVolumeMeshArtifact, type BudgetCoarsening, type MeshWorkerPayloads } from "../workers/meshProtocol";
+import { bodyLinesNote, joinedBodiesNote, separatePiecesText } from "../bodyNames";
+import { meshSourceOf, overlapText, refusalOf, stretchingNotes, wasStopped } from "../meshMaker";
+import { unpackCoreVolumeMeshArtifact, type BodyPlace, type BudgetCoarsening, type MeshWorkerPayloads } from "../workers/meshProtocol";
 import type { StepMeshPlan } from "../stepMeshPlan";
 import type { MeshProgressListener } from "../workers/meshWorkerClient";
 import { loadModule } from "./loadModule";
@@ -211,22 +212,37 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   let payloadContacts: PayloadContact[] = [];
   let stepPlan: StepMeshPlan | undefined;
   let localSizingNotes: string[] = [];
+  /** Set for a mesh that was made with a coarser plan than that of the study: the size in that one, and the nodes that can be solved. */
+  let coarser: { askedSize: number; maxNodes: number } | undefined;
 
-  /** Asks our mesher, unless there is a reason not to, and Gmsh where it gives no mesh. Each has its own size for a preset. */
-  const oursOrGmsh = async (ours: () => MeshWorkerPayloads["meshStepFile"], byGmsh: () => MeshWorkerPayloads["meshStepFile"] | Promise<MeshWorkerPayloads["meshStepFile"]>) => {
-    if (!reason) {
+  /** Asks our mesher, again with each of `fewer` while none of its meshes has few enough nodes, and Gmsh where it gives no mesh. Each has its own size for a preset. */
+  const oursOrGmsh = async (ours: () => MeshWorkerPayloads["meshStepFile"], byGmsh: () => MeshWorkerPayloads["meshStepFile"] | Promise<MeshWorkerPayloads["meshStepFile"]>, fewer: ReadonlyArray<() => MeshWorkerPayloads["meshStepFile"]> = []) => {
+    let overlap: string | undefined;
+    for (const request of [ours, ...fewer]) {
+      if (reason) options.onProgress?.(TRYING_WITH_FEWER);
       try {
-        return await client.meshStepFileInWorker(ours(), onOwnMesherProgress);
+        const made = await client.meshStepFileInWorker(request(), onOwnMesherProgress);
+        reason = undefined;
+        return made;
       } catch (error) {
         if (wasStopped(error)) throw error;
-        reason = refusalOf(error);
+        // What was wrong with the mesh that was asked for says more than what was wrong with a coarser one.
+        reason ??= refusalOf(error);
+        overlap = overlapText(error);
+        throwIfMeshingCancelled(cancellationGeneration);
+        if (refusalOf(error).code !== "too-large") break;
       }
     }
-    throwIfMeshingCancelled(cancellationGeneration);
-    options.onProgress?.(`Gmsh makes this mesh, because ${reason.message}.`);
+    options.onProgress?.(`Gmsh makes this mesh, because ${reason!.message}.`);
     const request = await byGmsh();
     throwIfMeshingCancelled(cancellationGeneration);
-    return client.meshStepFileInWorker(request, onWorkerProgress);
+    try {
+      return await client.meshStepFileInWorker(request, onWorkerProgress);
+    } catch (error) {
+      // Ours says which bodies they are.
+      if (!overlap || wasStopped(error)) throw error;
+      throw new Error(overlap, { cause: error });
+    }
   };
 
   if (geometry.kind === "sample_procedural" && geometry.sampleId === "bracket") {
@@ -277,8 +293,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     displayFrame = registry.normalization;
     // The plan includes the DOF preflight of the local sizes, so an over-limit
     // refinement is refused in milliseconds instead of after a long mesh.
-    let plan = planStepMesh(meshedStudy, registry, geometry.units ?? "mm");
-    reason = plan.gmshReason ?? undefined;
+    let plan = planStepMesh(meshedStudy, registry);
     const { part, solver, localSizing: localSizingPlan, structuralBodies: structuralPlan } = plan;
     if (structuralPlan) {
       payloadContacts = structuralBodies.stepPayloadContacts(meshedStudy, structuralPlan);
@@ -295,7 +310,8 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     const stepRequest = (): MeshWorkerPayloads["meshStepFile"] => ({
       stepContent: base64ToArrayBuffer(contentBase64),
       elementOrder,
-      units: geometry.units ?? "mm",
+      // Every reader gives a STEP file in millimetres, whatever unit it is written in and the project shows.
+      units: "mm",
       meshSizeMm: plan.sizing.size,
       curvatureSegments: plan.sizing.curvatureSegments,
       solver,
@@ -306,19 +322,27 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
       attribution: stepFaces.stepAttributionForRegistry(registry, structuralPlan?.structuralMeshIndices),
       ...(localSizingPlan?.targets.length ? { localSizing: localSizingPlan.targets } : {})
     });
-    const { usedSize, minSize } = plan.sizing;
+    const askedSize = plan.sizing.size;
     const bodies = structuralBodies.stepOwnBodies(meshedStudy, registry, structuralPlan);
+    const maxNodes = meshNodeBudget(part, solver);
+    const ownRequest = (share = 1): MeshWorkerPayloads["meshStepFile"] => ({
+      ...stepRequest(),
+      // It looks for the bodies to mesh among all of them.
+      attribution: stepFaces.stepAttributionForRegistry(registry),
+      ownMesher: { sizeMm: plan.sizing.usedSize, minSizeMm: plan.sizing.minSize, maxNodes: Math.floor(share * maxNodes), ...(bodies ? { bodies } : {}) }
+    });
     stepResult = await oursOrGmsh(
-      () => ({
-        ...stepRequest(),
-        // It looks for the bodies to mesh among all of them.
-        attribution: stepFaces.stepAttributionForRegistry(registry),
-        ownMesher: { sizeMm: usedSize, minSizeMm: minSize, maxNodes: meshNodeBudget(part, solver), ...(bodies ? { bodies } : {}) }
-      }),
+      ownRequest,
       () => {
-        plan = planStepMesh(meshedStudy, registry, geometry.units ?? "mm", "gmsh");
+        plan = planStepMesh(meshedStudy, registry, "gmsh");
+        coarser = undefined;
         return stepRequest();
-      }
+      },
+      COARSER_TRIES.map(({ presets, share }) => () => {
+        plan = planStepMesh({ ...meshedStudy, meshSettings: { ...meshedStudy.meshSettings, preset: presets[preset] } }, registry);
+        coarser = { askedSize, maxNodes };
+        return ownRequest(share);
+      })
     );
     stepPlan = plan;
   } else {
@@ -334,7 +358,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   if (localSizingPlan) {
     localSizingNotes = [...localSizingNotes, ...meshLocalSizingWarnings(study.meshSettings.localSizing ?? [], localSizingPlan.unresolved, localSizingReport)];
   }
-  const requestedMeshSizeMm = sizing.size;
+  const requestedMeshSizeMm = coarser?.askedSize ?? sizing.size;
   const actualMeshSizeMm = stepResult.qualityRefinement?.usedMeshSizeMm ?? stepResult.budgetCoarsening?.usedMeshSizeMm ?? sizing.usedSize;
   const { thinnestSection } = part;
   const isOwn = maker.name === "openfea";
@@ -363,14 +387,22 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
       ? `The STEP file contains ${inputVolumeCount} solid bodies that touch or overlap. They were fused into one for the mesh. Check the fused shape before you rely on the results.`
       : `The STEP file contains ${inputVolumeCount} solid bodies. Those that touch or overlap were fused, which leaves ${fusedVolumeCount} for the mesh. Check the fused shape before you rely on the results.`;
   }
+  const { bodyLines, separatePieces, joinedBodies } = stepResult;
+  // No run can use such a mesh. What follows would refuse it too, but without the names of the bodies.
+  if (separatePieces) throw new Error(separatePiecesText(separatePieces, bodyLines));
+  const bodyNotes = [joinedBodies && joinedBodiesNote(joinedBodies), bodyLines && bodyLinesNote(bodyLines)];
   if (stepResult.geometryRepair) {
     const { profile, toleranceMm } = stepResult.geometryRepair;
     geometryRepairNote = profile === "quality"
       ? `Tiny edges and narrow faces were joined to their neighbours before meshing, within ${formatMeshSizeMm(toleranceMm)} mm. Check the shape before you rely on the results.`
       : `Small gaps between the faces were closed before meshing, within ${formatMeshSizeMm(toleranceMm)} mm. Check the shape before you rely on the results.`;
   }
-  if (stepResult.budgetCoarsening) {
-    budgetNote = formatBudgetCoarseningNote(stepResult.budgetCoarsening, { elementOrder, localFactors: localFactorsOf(localSizingPlan?.targets ?? [], localSizingReport) });
+  const made = { elementOrder, localFactors: localFactorsOf(localSizingPlan?.targets ?? [], localSizingReport) };
+  if (coarser) {
+    const asked = study.meshSettings.targetSizeMm === undefined ? `the ${preset} preset` : `${formatMeshSizeMm(coarser.askedSize)} mm`;
+    budgetNote = coarserMeshNote({ asked, maxNodes: coarser.maxNodes, usedSizeMm: actualMeshSizeMm, perBody: stepResult.budgetCoarsening?.perBody }, made);
+  } else if (stepResult.budgetCoarsening) {
+    budgetNote = formatBudgetCoarseningNote(stepResult.budgetCoarsening, made);
   }
   if (stepResult.stretching) longElementNotes = stretchingNotes(stepResult.stretching, study, sizing.usedSize);
 
@@ -391,7 +423,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   const summary: NonNullable<Study["meshSettings"]["summary"]> = {
     nodes,
     elements,
-    warnings: [structuralBodyNote, multiBodyFusionNote, algorithmNote, elevationNote, refinementNote, geometryRepairNote, budgetNote, ...longElementNotes, thinWallNote, ...localSizingNotes].filter((note): note is string => Boolean(note)),
+    warnings: [structuralBodyNote, multiBodyFusionNote, ...bodyNotes, algorithmNote, elevationNote, refinementNote, geometryRepairNote, budgetNote, ...longElementNotes, thinWallNote, ...localSizingNotes].filter((note): note is string => Boolean(note)),
     quality: preset,
     source: meshSourceOf(maker.name),
     mesher: maker,
@@ -422,7 +454,10 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     ...(stepResult.qualityMetrics ? { qualityMetrics: stepResult.qualityMetrics } : {}),
     artifacts: {
       actualCoreModel,
-      meshConnectivity: { connectedComponents: artifact.metadata.connectedComponentCount },
+      meshConnectivity: {
+        connectedComponents: artifact.metadata.connectedComponentCount,
+        ...(joinedBodies ? { joinedBodies: joinedGroups(joinedBodies) } : {})
+      },
       ...(selectionMapping.length ? { selectionMapping } : {})
     }
   };
@@ -443,6 +478,14 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     },
     message: `Meshed with ${nodes.toLocaleString()} nodes and ${elements.toLocaleString()} elements.`
   };
+}
+
+/** The bodies that are one after all joins. */
+function joinedGroups(joined: readonly BodyPlace[]): number[][] {
+  return joined.reduce<number[][]>((groups, { bodies }) => {
+    const all = bodies.flat();
+    return [...groups.filter((group) => !group.some((body) => all.includes(body))), all.sort((left, right) => left - right)];
+  }, []);
 }
 
 function formatMeshSizeMm(value: number): string {
@@ -469,16 +512,43 @@ function localFactorsOf(targets: readonly LocalSizeTarget[], report: LocalSizing
   return (report?.applied ?? []).map(({ targetId, size }) => size / asked.get(targetId)!);
 }
 
-export function formatBudgetCoarseningNote(coarsening: BudgetCoarsening, mesh: { elementOrder: 1 | 2; localFactors: readonly number[] }): string {
+type MadeMesh = { elementOrder: 1 | 2; localFactors: readonly number[] };
+
+export function formatBudgetCoarseningNote(coarsening: BudgetCoarsening, mesh: MadeMesh): string {
   const count = (nodes: number) => nodes.toLocaleString("en-US");
-  const quadratic = mesh.elementOrder === 2 ? " The elements stay quadratic." : "";
-  const [least, most] = [Math.min(...mesh.localFactors).toFixed(2), Math.max(...mesh.localFactors).toFixed(2)];
-  const local = !mesh.localFactors.length ? ""
-    : !coarsening.perBody ? ` Local sizes were increased by the same factor (${most}).`
-      : most === "1.00" ? " Local sizes stayed as they are."
-        : ` Local sizes were increased by the factor of their body (${least === most ? most : `${least} to ${most}`}).`;
-  return `A mesh at ${formatMeshSizeMm(coarsening.requestedMeshSizeMm)} mm would need ${coarsening.requestedNodeCount ? `about ${count(coarsening.requestedNodeCount)} nodes, more than the ${count(coarsening.maxNodeCount)}` : `more than the ${count(coarsening.maxNodeCount)} nodes`} that can be solved here, so the elements were made ${coarsening.perBody ? "up to " : ""}${formatMeshSizeMm(coarsening.usedMeshSizeMm)} mm large${coarsening.perBody ? ", in each body as far as it needs" : ""}.${local}${quadratic}`;
+  return `A mesh at ${formatMeshSizeMm(coarsening.requestedMeshSizeMm)} mm would need ${coarsening.requestedNodeCount ? `about ${count(coarsening.requestedNodeCount)} nodes, more than the ${count(coarsening.maxNodeCount)}` : `more than the ${count(coarsening.maxNodeCount)} nodes`} that can be solved here, so the elements were made ${coarsening.perBody ? "up to " : ""}${formatMeshSizeMm(coarsening.usedMeshSizeMm)} mm large${coarsening.perBody ? ", in each body as far as it needs" : ""}.${largerMeshText(mesh, coarsening.perBody)}`;
 }
+
+/** What is said of a mesh that came only after the one for the preset or the size of the study failed. */
+export function coarserMeshNote({ asked, maxNodes, usedSizeMm, perBody }: { asked: string; maxNodes: number; usedSizeMm: number; perBody?: boolean | undefined }, mesh: MadeMesh): string {
+  return `No mesh was found for ${asked} with at most ${maxNodes.toLocaleString("en-US")} nodes, which is what can be solved here. This one is coarser, with elements up to ${formatMeshSizeMm(usedSizeMm)} mm large. It shows the stress in less detail.${largerMeshText(mesh, perBody)}`;
+}
+
+/** What larger elements mean for the local sizes and the kind of element. */
+function largerMeshText({ elementOrder, localFactors }: MadeMesh, perBody?: boolean): string {
+  const quadratic = elementOrder === 2 ? " The elements stay quadratic." : "";
+  const [least, most] = [Math.min(...localFactors).toFixed(2), Math.max(...localFactors).toFixed(2)];
+  const local = !localFactors.length ? ""
+    : most === "1.00" ? " Local sizes stayed as they are."
+      : !perBody ? ` Local sizes were increased by the same factor (${most}).`
+        : ` Local sizes were increased by the factor of their body (${least === most ? most : `${least} to ${most}`}).`;
+  return `${local}${quadratic}`;
+}
+
+const TRYING_WITH_FEWER = "No mesh with few enough nodes was found. Trying a coarser one.";
+
+type Preset = Study["meshSettings"]["preset"];
+
+/**
+ * What our mesher is asked for when no mesh has few enough nodes, one after the
+ * other: the preset in place of each, and the share of the nodes that can be
+ * solved. The search for a size ends after so much work, which a smaller limit
+ * and fewer elements around curves leave more room in.
+ */
+const COARSER_TRIES: ReadonlyArray<{ presets: Record<Preset, Preset>; share: number }> = [
+  { presets: { coarse: "coarse", medium: "medium", fine: "medium", ultra: "medium" }, share: 0.8 },
+  { presets: { coarse: "coarse", medium: "coarse", fine: "coarse", ultra: "coarse" }, share: 0.5 }
+];
 
 const OTHER_BRACKET = "This bracket has other dimensions than the sample that comes with the app, so it cannot be meshed here. Upload the part as a STEP file.";
 

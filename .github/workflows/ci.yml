@@ -120,8 +120,8 @@ jobs:
       # Meshes with the build that joins bodies, which is only made when the mesher changed.
       - if: steps.sources.outputs.changed
         run: pnpm --filter @openfea/mesher test:accuracy:joining
-      # That build closes gaps too, which the committed file does not.
+      # That build closes gaps too and joins bodies that overlap, which the committed file does not.
       - if: steps.sources.outputs.changed
-        run: pnpm exec vitest run libs/openfea-cad/src/repair.test.ts
+        run: pnpm exec vitest run libs/openfea-cad/src/repair.test.ts apps/openfea-web/src/lib/bodiesThatOverlap.test.ts
         env:
           CAD_REPAIR_WASM: libs/target/joining.wasm

@@ -1,6 +1,8 @@
 // Which mesher makes the mesh of a study, and what the mesh of ours needs said.
 // docs/architecture/mesher.md lists what still goes to Gmsh.
 import type { MeshMaker, Study } from "@openfea/schema";
+import { placeText } from "./bodyNames";
+import { capitalize } from "./textCase";
 import type { MesherName, MeshWorkerResults } from "./workers/meshProtocol";
 
 /** Why Gmsh made a mesh: a fixed word, and the end of a sentence that starts with "because". */
@@ -20,18 +22,23 @@ export function hasCountedMesh(summary: { source?: string } | undefined): boolea
   return summary?.source === "core_solver" || mesherOf(summary) !== undefined;
 }
 
-/** What our mesher can not do yet for this part. Null when it is worth asking. Projects can hold older reasons: `several-bodies`, `connections` and `local-sizes`. */
-export function whyNotOurMesher(units: "mm" | "m"): GmshReason | null {
-  if (units !== "mm") return { code: "units", message: "the part is not in millimetres" };
-  return null;
-}
-
-/** What our mesher said when it gave no mesh. The words are its own, and go to the log. */
+/** What our mesher said when it gave no mesh. Projects can hold older reasons, from before it was asked for every part: `units`, `several-bodies`, `connections` and `local-sizes`. The words are its own, and go to the log. */
 export function refusalOf(error: unknown): GmshReason {
   const { name, message, code } = Object(error) as { name?: string; message?: string; code?: unknown };
   // Its message has advice for a mesh that nobody gets, and Gmsh makes one.
   if (name === "MeshQualityError") return { code: "flat-elements", message: "the worst element of ours is almost flat" };
   return { code: typeof code === "string" ? code : "stopped", message: `ours gave none: ${(message || "no reason given").replace(/\.$/, "").slice(0, 1_000)}` };
+}
+
+/** What the user is told when no mesher makes a mesh of bodies that overlap, if ours said which they are. */
+export function overlapText(error: unknown): string | undefined {
+  const { message = "", code } = Object(error) as { message?: string; code?: unknown };
+  if (code === "materials") return `${capitalize(message)}. Give them the same material, or remove the overlap in your CAD program.`;
+  if (code !== "overlap") return undefined;
+  // What the kernel says of it is for the log.
+  const [what] = message.split(" and can not be joined: ");
+  const where = what!.replace(/\(([^()]+)\)$/, (_, at: string) => placeText(at.split(", ").map(Number)));
+  return `${capitalize(where)}, and they cannot be joined here. Join them or remove the overlap in your CAD program, and upload the part again.`;
 }
 
 /** Whether somebody stopped the mesher. When its time ran out, Gmsh may still do it. */
