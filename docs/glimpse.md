@@ -81,12 +81,14 @@ unaffected.
 ### Which mesher made a mesh
 
 The downloaded report also counts who made each mesh, as `{event: "mesh_maker",
-bucket}`, and why Gmsh did. The code is `openfea`, or one of these:
+bucket}`. The code is `openfea`. A mesh that was refused is not counted. Gmsh made
+some of the meshes until 2027-01-01, and reports from before can have one of
+these codes, which stay on the list so that such a report still opens:
 
 | Code | Why Gmsh made the mesh |
 | --- | --- |
-| `gmsh_units` | The part is not in millimetres, and ours is not asked |
-| `gmsh_several_bodies`, `gmsh_local_sizes`, `gmsh_connections` | The same, for these. Ours is asked for them now, so no new mesh has such a code. Counts of older ones do |
+| `gmsh_units` | The part is not in millimetres, and ours was not asked |
+| `gmsh_several_bodies`, `gmsh_local_sizes`, `gmsh_connections` | The same, for these |
 | `gmsh_unmeshed`, `gmsh_unsupported`, `gmsh_too_large` | Ours refused the part |
 | `gmsh_not_solid`, `gmsh_not_closed`, `gmsh_no_solids`, `gmsh_unreadable`, `gmsh_unmeasurable`, `gmsh_untriangulated` | Ours could not use the file |
 | `gmsh_flat_elements`, `gmsh_timeout`, `gmsh_stopped` | Its elements were too flat, its time ran out, or it broke down |

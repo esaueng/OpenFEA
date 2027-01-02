@@ -8,8 +8,9 @@ OpenFEA is to run on Esau Engineering's own software, without OpenCASCADE and Gm
 
 1. Read STEP files for the 3D view and for picking faces with Remus, behind a switch. This is what is built here.
 2. Mesh the surface of a part on Remus geometry.
-3. Fill it with tetrahedra. Both are in `libs/openfea-mesher`. The app meshes parts with one body with it. See [Mesher](mesher.md).
-4. Remove `occt-import-js` and `gmsh-wasm` from the app once the results match. Gmsh stays as a test reference that is not shipped.
+3. Fill it with tetrahedra. Both are in `libs/openfea-mesher`, which makes every mesh of the app. See [Mesher](mesher.md).
+4. Remove `gmsh-wasm` from the app. That was done on 2027-01-01, and Gmsh stays as a reference of the tests that is not shipped.
+5. Remove `occt-import-js` too, once the results match.
 
 React, three.js and jsPDF stay. They are not engineering tools, and writing them again would improve no result.
 
@@ -33,12 +34,10 @@ Files from other CAD systems are harder. Of the 55 test files that come with `oc
 
 The view and the faces to pick are made at different times and count the same triangles. `stepReader.ts` therefore never changes the reader of a file while the page is open.
 
-The reader, our mesher and the check for closed solids are one file of 5.4 MB of WebAssembly, 1.9 MB compressed, against 7.6 MB and 3.1 MB for `occt-import-js`. A build ships it compressed (`cadWasmAsset.ts`), and every install stores it for use offline.
+The reader, our mesher, the check for closed solids and the repair of gaps are one file of 10.7 MB of WebAssembly, 3.6 MB compressed, against 7.6 MB and 3.1 MB for `occt-import-js`. A build ships it compressed (`cadWasmAsset.ts`), and every install stores it for use offline.
 
 ## What Remus does not replace yet
 
-- **Meshing of what our own mesher can not do yet**, such as bodies that overlap. Gmsh then reads the STEP file itself, with the OpenCASCADE inside it. See [What still needs Gmsh](mesher.md#what-still-needs-gmsh).
-- **Closing the gaps** of open parts, which runs in Gmsh as long as `cad.wasm` has no room for ours. Whether a part is a closed solid is asked of ours first, and of Gmsh only for files that ours refuses. See [Checking and repairing](mesher.md#checking-and-repairing).
 - **Files with bodies of another kind than closed exact solids**: sheets, open shells, loose faces, faceted, tessellated and CSG solids. Remus passes over some of these without an error, so `src/contents.rs` looks for them first and refuses the file. It lets datum axes and points pass, and triangles that are a copy of a solid in the file.
 - **Files with several `DATA` sections.** Refused too.
 - **The order of the bodies in some files.** OpenCASCADE follows the lists in the file and Remus the numbers of the entities. A file whose representation lists its solids out of order is refused. Solids of one part spread over several representations or occurrences can still come in another order. Today only the comparison with OpenCASCADE sees that, so Remus has to keep the order itself before OpenCASCADE goes.

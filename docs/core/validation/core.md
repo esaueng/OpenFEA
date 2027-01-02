@@ -125,7 +125,7 @@ This fixture is intentionally small. It validates topology, load routing, result
 
 ## Local Browser Execution
 
-Every current product solve is performed in the browser. Geometry is meshed by the WebAssembly Gmsh worker, validated as a Core model, and transferred to the dedicated solve worker. Static, dynamic, modal, and thermal routes return their actual local solver identity in provenance. There is no HTTP solve fallback.
+Every current product solve is performed in the browser. Geometry is meshed by our own mesher in a WebAssembly worker, validated as a Core model, and transferred to the dedicated solve worker. Static, dynamic, modal, and thermal routes return their actual local solver identity in provenance. There is no HTTP solve fallback.
 
 The former container runner is retired and is not an execution path. Its fixtures remain only as a numeric regression oracle, and pre-retirement results keep their historical provenance when displayed. See [cloud-retirement.md](../../cloud-retirement.md).
 

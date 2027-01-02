@@ -22,7 +22,8 @@ not change the license of OpenFEA source code.
 
 ### Remus
 
-- Purpose: reads STEP files for the 3D view, on trial. Compiled into
+- Purpose: reads, checks, repairs and meshes STEP parts. Reading them for the 3D
+  view is on trial. Compiled into
   `libs/openfea-cad/src/generated/cad.wasm`. The hash in
   `libs/openfea-mesher/crates/tetra/src/math.rs` follows its `remus-math` crate.
 - Source: https://github.com/esaueng/remus, at the commit in
@@ -37,11 +38,17 @@ not change the license of OpenFEA source code.
   Apache-2.0 or similar permissive licenses; `libs/Cargo.lock`
   lists them.
 
-## Meshing Components
+## Development Tools That Are Not Shipped
+
+The OpenFEA web application does not contain the components of this section. The
+tests run them as a reference to compare with, and they are installed from the
+npm registry for development only. Builds of the web application until the end of
+2026 did contain them; [`docs/licensing-gmsh-wasm.md`](docs/licensing-gmsh-wasm.md)
+has the terms and the sources for those.
 
 ### Gmsh
 
-- Purpose: finite-element mesh generation (in-browser via WebAssembly).
+- Purpose: finite-element mesh generation, as a reference in tests.
 - Authors: Christophe Geuzaine and Jean-François Remacle, https://gmsh.info
 - License: GPL-2.0-or-later (with a linking exception for Netgen, METIS,
   OpenCASCADE and ParaView). A separate commercial license is available from
@@ -50,24 +57,17 @@ not change the license of OpenFEA source code.
 ### @loumalouomega/gmsh-wasm
 
 - Purpose: WebAssembly packaging of the Gmsh C API (geometry + meshing, no
-  GUI) used by OpenFEA's in-browser mesh worker.
+  GUI).
 - Copyright (C) 2026 Vicente Mataix Ferrándiz and gmsh-wasm contributors.
 - Source: https://github.com/loumalouomega/GMSH-JS
 - License: GPL-2.0-or-later (inherited from Gmsh, which is statically linked
-  into the distributed `.wasm`).
+  into its `.wasm`).
 
 ### OpenCASCADE Technology (statically linked inside gmsh-wasm)
 
 - Purpose: CAD geometry kernel (`occ`) compiled into `gmsh-core.wasm`.
 - Source: https://dev.opencascade.org
 - License: LGPL-2.1 with the OCCT exception.
-
-Because the default web build distributes these components to browsers, the
-combined OpenFEA web-application bundle is distributed under GPLv3-compatible
-terms. OpenFEA's own source code remains Apache-2.0. See
-[`docs/licensing-gmsh-wasm.md`](docs/licensing-gmsh-wasm.md) for the full
-rationale, the 2026-07-06 stay-open decision, source-availability pointers,
-and the GPL-free opt-out build (`VITE_WASM_MESHING=0`).
 
 ## JavaScript and TypeScript Dependencies
 

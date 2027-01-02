@@ -1,48 +1,47 @@
-# Licensing: gmsh-wasm in the OpenFEA web bundle
+# Licensing: gmsh-wasm and the OpenFEA web bundle
 
-Decision date: 2026-07-06 (owner decision: stay open source).
+Status since 2027-01-01: the web application no longer contains Gmsh. This page
+says what that changes, and keeps what applies to the builds that did contain it.
 
-## Decision
+## Now
 
-OpenFEA ships in-browser meshing by default. The mesher is
+OpenFEA makes its meshes with its own mesher (Apache-2.0, see
+[Mesher](architecture/mesher.md)).
 [`@loumalouomega/gmsh-wasm`](https://github.com/loumalouomega/GMSH-JS), a
 WebAssembly build of [Gmsh](https://gmsh.info) (GPL-2.0-or-later) with
-[OpenCASCADE Technology](https://dev.opencascade.org) (LGPL-2.1 with
-exception) statically linked inside the `.wasm`.
+[OpenCASCADE Technology](https://dev.opencascade.org) (LGPL-2.1 with exception)
+statically linked inside the `.wasm`, is a development dependency. The tests run
+it to compare with.
 
-- OpenFEA's own source code remains **Apache-2.0** and public.
-- The **combined web-application bundle** — the OpenFEA app as distributed to
-  browsers together with gmsh-wasm — is distributed under **GPLv3-compatible
-  terms**: Apache-2.0 (our code) is GPLv3-compatible, and Gmsh's
-  "GPL-2.0-or-later" grant lets the combination be conveyed under GPLv3.
-  Anyone receiving the bundle receives it under terms no more restrictive
-  than the GPL requires.
-- Since December 2026 STEP parts with one body are meshed by our own
-  Apache-2.0 mesher. Gmsh is still shipped for the rest, so nothing here
-  changes until it leaves the bundle. See
-  [What still needs Gmsh](architecture/mesher.md#what-still-needs-gmsh).
-- The root `LICENSE` file (Apache-2.0 for OpenFEA source) is unchanged;
-  licensing text there is reviewed by the project owner personally.
+- No Gmsh file, and no code that links against it, is in a build of the web
+  application. `scripts/cloud-retirement-guard.test.mjs` fails when one of the
+  sources imports it or when a build contains it.
+- This repository holds no copy of Gmsh. `pnpm install` takes it from the npm
+  registry for whoever wants to run the tests.
+- So the reason for which the combined bundle was distributed under
+  GPLv3-compatible terms is gone. OpenFEA's own source code is under
+  **Apache-2.0**, as before. Other components of the bundle keep their own
+  licenses, among them `occt-import-js` (LGPL-2.1). See
+  [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
+- The root `LICENSE` file is unchanged; licensing text there is reviewed by the
+  project owner personally.
 
-## Why browser distribution is different from the old server-side use
+## Builds that contained Gmsh
 
-Until mid-2026 Gmsh ran only **server-side**, as a separate `gmsh` executable
-invoked as a subprocess inside the cloud meshing container. Executing an
-unmodified GPL program as a distinct process is *use*, not creation of a
-combined/derivative work, and the program was never conveyed to users — so
-the GPL's distribution conditions were not triggered for the OpenFEA client
-or server code.
+Decision of 2026-07-06 (owner decision: stay open source). From then until the
+end of 2026 every default build of the web application shipped gmsh-wasm to the
+browser. That is distribution of the Gmsh and OCCT object code and of the JS glue
+that links against it. So the combined bundle, the application together with
+gmsh-wasm, was distributed under **GPLv3-compatible terms**: Apache-2.0 is
+GPLv3-compatible, and the "GPL-2.0-or-later" grant of Gmsh lets the combination be
+conveyed under GPLv3. These terms still apply to those builds.
 
-Shipping gmsh-wasm to the browser is **distribution**: every page load
-conveys the Gmsh + OCCT object code (the `.wasm` asset, served
-gzip-precompressed) and the JS glue that links against it to the user's
-machine. That triggers the GPL's conditions on the combined work, which is
-why the combined bundle is offered under GPLv3-compatible terms rather than
-relying on the subprocess-use analysis.
+Until mid-2026 Gmsh ran only on a server, as a separate executable started as a
+subprocess. It was never conveyed to users then.
 
-## Source availability
+### Source availability
 
-The GPL requires that recipients of the bundle can obtain the corresponding
+The GPL requires that recipients of such a bundle can obtain the corresponding
 source:
 
 - OpenFEA application source: this public repository
@@ -53,21 +52,12 @@ source:
 - Gmsh upstream source: https://gmsh.info / https://gitlab.onelab.info/gmsh/gmsh
 - OpenCASCADE Technology upstream source: https://dev.opencascade.org
 
-The exact gmsh-wasm version shipped is pinned in `pnpm-lock.yaml`
-(`@loumalouomega/gmsh-wasm`), so the corresponding source for any deployed
-bundle is recoverable from the repository history.
+The exact gmsh-wasm version shipped is pinned in the `pnpm-lock.yaml` of the
+commit a bundle was built from, so its source is recoverable from the repository
+history.
 
-## Opt-out build
+## The build without a mesher
 
-Deployments that must not carry GPL-licensed code can build with
-`VITE_WASM_MESHING=0`. That build path stubs the mesh worker client and the
-gmsh-wasm package at bundle time (see `stubMeshWorkerClientWhenDisabled` in
-`apps/openfea-web/vite.config.ts`), producing a dist with **zero** gmsh
-assets; such builds contain only Apache-2.0/LGPL components and are not
-subject to the GPL terms above. In-browser meshing is unavailable in that
-configuration and runs that require meshing fail with an actionable error.
-
-## Attribution
-
-Third-party notices for Gmsh, gmsh-wasm, and OpenCASCADE are recorded in
-[`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
+`VITE_WASM_MESHING=0` still builds an application that cannot mesh. It used to be
+the way to a bundle without GPL-licensed code. The default build has none either
+now.

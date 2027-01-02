@@ -10,7 +10,7 @@ What should run the numerics if OpenFEA is to come close to paid FEA systems whi
 
 1. **Write our own kernel, limited to numerics.** `packages/kernel` is a dependency-free Rust crate compiled to WebAssembly. It holds sparse factorization, a multigrid solver, eigenvalues and element matrices.
 2. **Keep TypeScript for everything else.** Model validation, boundary conditions, provenance, reports and the interface stay where they are.
-3. **Keep Gmsh and OpenCASCADE** for meshing and CAD for now. On 2026-12-25 we decided to replace both with our own software, one step at a time: see [STEP reader](step-reader.md).
+3. **Keep Gmsh and OpenCASCADE** for meshing and CAD for now. On 2026-12-25 we decided to replace both with our own software, one step at a time: see [STEP reader](step-reader.md). Gmsh left the app on 2027-01-01.
 4. **Keep the TypeScript conjugate-gradient solver.** It checks the kernel independently in tests and takes over for a single static or thermal solve where neither solver of the kernel can go on.
 
 ## Why not rewrite the whole project?
@@ -31,7 +31,7 @@ Measured in Node on the same machine with one thread (`docs/validation/solve-lad
 
 | Candidate | Reason |
 | --- | --- |
-| CalculiX | Its source is licensed under GPL version 2 only. Our bundle is conveyed under GPLv3 terms because of Gmsh, and the two cannot be linked. The known browser port also turns off mortar contact because its bounded version converges to wrong answers. |
+| CalculiX | Its source is licensed under GPL version 2 only. Our own code is under Apache-2.0, and the two cannot be linked. When this was decided, the bundle was conveyed under GPLv3 terms because of Gmsh, which ruled it out as well. The known browser port also turns off mortar contact because its bounded version converges to wrong answers. |
 | Code_Aster | Fortran and Python with MUMPS and MED/HDF5. No browser build exists. |
 | MFEM, deal.II | Good libraries, but contact, plasticity, diagnostics and results would still be ours to write, behind a much larger binary. |
 | OpenSees | The license requires permission for commercial products. |
